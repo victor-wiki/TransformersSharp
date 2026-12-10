@@ -1,9 +1,16 @@
 ﻿using HuggingFaceHubSharp;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using PyException.common;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Text.RegularExpressions;
-using Tokenizers.HuggingFace.PreTokenizers;
+using Tiktoken.Encodings;
+using TokenizersSharp.core;
+using TokenizersSharp.core.postProcessor;
+using TokenizersSharp.core.preTokenizer;
+using TokenizersSharp.Model;
+using TorchSharp.Modules;
 using TransformersSharp.conversion;
 using TransformersSharp.Extension;
 using hub = TransformersSharp.utils.hub;
@@ -24,12 +31,13 @@ namespace TransformersSharp.tokenization_utils
         private bool? _add_bos_token = null;
         private bool? _add_eos_token = null;
         private bool? _should_update_post_processor = null;
-        private dynamic _tokenizer = null;
+        protected Tokenizer _tokenizer { get; set; }
+        protected List<dynamic> args { get; set; }
 
-        public Dictionary<string, string> vocab_files_names { get; set; } = tokenization_utils_tokenizers.VOCAB_FILES_NAMES;
-        public dynamic model { get; set; }
-        public dynamic vocab_file { get; set; }
-        public dynamic add_prefix_space { get; set; }
+        public override Dictionary<string, string> vocab_files_names { get; } = tokenization_utils_tokenizers.VOCAB_FILES_NAMES;
+        public TokenizerModelInfo model { get; set; }
+        public string vocab_file { get; set; }
+        public bool? add_prefix_space { get; set; }
         public bool add_bos_token { get; set; }
         public bool add_eos_token { get; set; }
         public int unk_token_id { get { return this.__getattr__(nameof(unk_token_id)); } set { this.__setattr__(nameof(unk_token_id), value); } }
@@ -37,6 +45,11 @@ namespace TransformersSharp.tokenization_utils
         public Dictionary<string, int> added_tokens_encoder => this.added_tokens_decoder.OrderBy(item => item.Key).ToDictionary(item => item.Value.content, item => item.Key);
 
         public TokenizersBackend(List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null) : base(kwargs)
+        {
+            this.args = args;
+        }
+
+        public override void Init()
         {
             // Truncation/padding dicts extracted from tokenizer.json by convert_to_native_format
             // when a class with a custom __init__ rebuilds the backend tokenizer from scratch.
@@ -52,11 +65,13 @@ namespace TransformersSharp.tokenization_utils
             var fast_tokenizer_file = kwargs.pop("tokenizer_file", null);
 
             // Note: added_tokens_decoder is NOT popped - it's passed to super().__init__() for processing
-            var added_tokens_decoder = kwargs.GetValueOrDefault("added_tokens_decoder", new Dictionary<string, dynamic>());
+            Dictionary<string,AddedToken> added_tokens_decoder = 
+                (kwargs.GetValueOrDefault("added_tokens_decoder", new Dictionary<string, dynamic>()) as Dictionary<string,dynamic>)
+                .ToDictionary(item=>item.Key, item=>item.Value as AddedToken);
 
             // Store add_prefix_space before super().__init__() to ensure it's not overridden
-            var add_prefix_space = kwargs.GetValueOrDefault("add_prefix_space", null);
-            var vocab_file = kwargs.GetValueOrDefault("vocab_file");
+            var add_prefix_space = kwargs.get<bool?>("add_prefix_space", null);
+            var vocab_file = kwargs.get<string>("vocab_file", null);
 
             var vocab = kwargs.GetValueOrDefault("vocab");
             var merges = kwargs.GetValueOrDefault("merges");
@@ -119,11 +134,11 @@ namespace TransformersSharp.tokenization_utils
                 throw new ValueError("The backend tokenizer is not correctly initialized.");
             }
 
-            var _truncation = kwargs.pop("tokenizer_truncation", null) ?? this._tokenizer.truncation ?? _json_truncation;
+            var _truncation = kwargs.pop("tokenizer_truncation", null) ?? this._tokenizer.tokenizer?.truncation ?? _json_truncation;
 
             if (_truncation is not null)
             {
-                this._tokenizer.enable_truncation(_truncation); ////to do
+                //this._tokenizer.enable_truncation(_truncation); ////to do
 
                 kwargs.setdefault("max_length", _truncation["max_length"] as object);
                 kwargs.setdefault("truncation_side", _truncation["direction"] as object);
@@ -132,14 +147,14 @@ namespace TransformersSharp.tokenization_utils
             }
             else
             {
-                this._tokenizer.no_truncation(); ////to do
+                //this._tokenizer.no_truncation(); ////to do
             }
 
-            var _padding = kwargs.pop("tokenizer_padding", null) ?? this._tokenizer.padding ?? _json_padding;
+            var _padding = kwargs.pop("tokenizer_padding", null) ?? this._tokenizer?.tokenizer.padding ?? _json_padding;
 
             if (_padding is not null)
             {
-                this._tokenizer.enable_padding(_padding); ////to do
+                //this._tokenizer.enable_padding(_padding); ////to do
 
                 kwargs.setdefault("pad_token", _padding["pad_token"] as object);
                 kwargs.setdefault("pad_token_type_id", _padding["pad_type_id"] as object);
@@ -177,37 +192,37 @@ namespace TransformersSharp.tokenization_utils
 
             // Ensure add_prefix_space is set correctly after parent init
             this.add_prefix_space = add_prefix_space;
-            this._tokenizer.encode_special_tokens = this.split_special_tokens;
+            //this._tokenizer?.tokenizer.encode_special_tokens = this.split_special_tokens; ////to do
 
-            var added_tokens_decoder_hash = this.added_tokens_decoder.Keys.ToHashSet(); ////to do
+            var added_tokens_decoder_hash = this.added_tokens_decoder.Keys.ToHashSet();
 
-            List<AddedToken> tokens_to_add = this.added_tokens_decoder.OrderBy(item => item.Key).Where(item => !added_tokens_decoder_hash.Contains(item.Value.GetHashCode()))
+            List<AddedToken> tokens_to_add = added_tokens_decoder.OrderBy(item => item.Key).Where(item => !added_tokens_decoder_hash.Contains(item.Value.GetHashCode()))
                 .Select(item => item.Value).ToList();
 
             var encoder = Enumerable.Concat(this.added_tokens_encoder.Keys, tokens_to_add.Select(item => item.ToString())).ToList();
 
-            //if some of the special tokens are not already in the tokenizer, add them
+            // if some of the special tokens are not already in the tokenizer, add them
             // V5: Check both named special tokens and extra special tokens
             // Iterate over _special_tokens_map to preserve AddedToken properties (lstrip, rstrip, etc.)
             foreach (var special_token_value in base._special_tokens_map.Values)
             {
-                if (special_token_value is null)
+                if (special_token_value is null || special_token_value.content is null)
                 {
                     continue;
                 }
 
-                if (!encoder.Contains(special_token_value) && !tokens_to_add.Contains(special_token_value))
+                if (!encoder.Contains(special_token_value.ToString()) && !tokens_to_add.Any(item=>item.content == special_token_value.content))
                 {
-                    tokens_to_add.Add(special_token_value as AddedToken); ////to do
+                    tokens_to_add.Add(special_token_value);
                 }
             }
 
             // Also check extra special tokens
             foreach (var token in this._extra_special_tokens)
             {
-                if (!encoder.Contains(token) && !tokens_to_add.Contains(token))
+                if (!encoder.Contains(token.ToString()) && !tokens_to_add.Any(item => item.ToString() == token.ToString()))
                 {
-                    tokens_to_add.Add(token);
+                    tokens_to_add.Add(token is string ? new AddedToken() { content = token } : token);
                 }
             }
 
@@ -215,24 +230,17 @@ namespace TransformersSharp.tokenization_utils
             {
                 var tokens = new List<dynamic>();
 
-                var all_named_tokens = this._special_tokens_map.Values.Where(item => item is not null).Select(item => item.ToString()).ToList();
+                var all_named_tokens = this._special_tokens_map.Values.Where(item => item is not null && item.content is not null)
+                                       .Select(item => item.ToString()).ToList();
 
                 for (var i = 0; i < tokens_to_add.Count; i++)
                 {
                     var token = tokens_to_add[i];
 
-                    if (token is object str) ////to do
+                    // Ensure the special flag is set correctly for special tokens
+                    if (!token.special && all_named_tokens.Contains(token.ToString()))
                     {
-                        // Convert string to AddedToken, assuming it's special
-                        tokens_to_add[i] = new AddedToken(str as string, special: true);
-                    }
-                    else if (token is AddedToken)
-                    {
-                        // Ensure the special flag is set correctly for special tokens
-                        if (!token.special && all_named_tokens.Contains(token.ToString()))
-                        {
-                            token.special = true;
-                        }
+                        token.special = true;
                     }
 
                     tokens.Add(token);
@@ -241,7 +249,6 @@ namespace TransformersSharp.tokenization_utils
                 if (tokens.Count > 0)
                 {
                     // These tokens are from the special tokens map
-
                     this.add_tokens(tokens);
                 }
             }
@@ -258,7 +265,7 @@ namespace TransformersSharp.tokenization_utils
             }
 
             // Optionally patches mistral tokenizers with wrong regex
-            if (vocab_size > 100000 && this._tokenizer.getattr("pre_tokenizer", null) is not null)
+            if (vocab_size > 100000 && this._tokenizer.pre_tokenizer is not null)
             {
                 kwargs.pop("tokenizer", null);
 
@@ -291,12 +298,13 @@ namespace TransformersSharp.tokenization_utils
         {
             // Preserve kwargs for possible downstream use
             var local_kwargs = kwargs.clone();
+
             var fast_tokenizer_file = local_kwargs.pop("tokenizer_file", null);
 
             dynamic merges = null;
             dynamic vocab = null;
 
-            if (fast_tokenizer_file is not null && File.Exists(fast_tokenizer_file) && (cls is TokenizersBackend || cls.GetType().GetConstructors().Count() == 0 || trust_remote_code))
+            if (fast_tokenizer_file is not null && File.Exists(fast_tokenizer_file) && (cls.GetType() == typeof(TokenizersBackend) || cls.GetType().GetConstructors().Count() == 0 || trust_remote_code))
             {
                 ////to do
             }
@@ -304,7 +312,7 @@ namespace TransformersSharp.tokenization_utils
             {
                 // we extract vocab/merges and pass decoder/pre_tokenizer/post_processor
                 // from the file so the reconstructed tokenizer matches the tokenizer.json
-                Dictionary<string, dynamic> tokenizer_json = FileHelper.ReadFileAsJson(fast_tokenizer_file);
+                TokenizerInfo tokenizer_json = JsonConvert.DeserializeObject<TokenizerInfo>(File.ReadAllText(fast_tokenizer_file));
 
                 // Build a minimal tokenizer (empty vocab/merges) to cheaply extract post_processor,
                 // padding and truncation as Rust objects — avoids parsing the full vocab via from_file.
@@ -316,74 +324,78 @@ namespace TransformersSharp.tokenization_utils
                 // - Older tokenizer.json formats (e.g. XLNetTokenizer, DistilBertTokenizer) omit the
                 //   "type" field in the "model" section, so we cannot determine the model type from JSON.
                 // In both cases we fall back to the original from_file path (no performance improvement).
-                dynamic model_type = (tokenizer_json.GetValueOrDefault("model", new Dictionary<string, dynamic>()) as Dictionary<string, dynamic>).GetValueOrDefault("type");
+                string model_type = tokenizer_json.model.type;
 
-                dynamic tok_from_file = null;
+                Tokenizer tok_from_file = null;
 
-                if (!ArrayHelper.GetArray(null, "Unigram").Contains(model_type as string))
+                if (!ArrayHelper.GetArray(null, "Unigram").Contains(model_type))
                 {
-                    var minimal_tokenizer_json = tokenizer_json.clone();
-                    var minimal_model = tokenizer_json["model"] as Dictionary<string, dynamic>;
-                    minimal_model["vocab"] = new Dictionary<string, dynamic>();
+                    var minimal_tokenizer_json = ObjectHelper.CloneObject<TokenizerInfo>(tokenizer_json);
+                    var minimal_model = minimal_tokenizer_json.model;
+                    minimal_model.vocab = new Dictionary<string, int>();
 
                     if (model_type == "BPE")
                     {
-                        minimal_model["merges"] = new Dictionary<string, dynamic>();
+                        minimal_model.merges = new List<dynamic>();
                     }
 
-                    minimal_tokenizer_json["model"] = minimal_model;
-                    minimal_tokenizer_json["added_tokens"] = new List<dynamic>();
+                    minimal_tokenizer_json.model = minimal_model;
+                    minimal_tokenizer_json.added_tokens = new List<AddedTokenInfo>();
 
-                    tok_from_file = null;// TokenizerFast.from_str(json.dumps(minimal_tokenizer_json)); ////to do
+                    tok_from_file = new Tokenizer(minimal_tokenizer_json, new TokenizerConfigInfo());
                 }
                 else
                 {
-                    tok_from_file = null;// TokenizerFast.from_file(fast_tokenizer_file); ////to do
+                    TokenizerInfo tokenizerInfo = JsonConvert.DeserializeObject<TokenizerInfo>(File.ReadAllText(fast_tokenizer_file));
+
+                    tok_from_file = new Tokenizer(tokenizerInfo, new TokenizerConfigInfo());
                 }
 
                 local_kwargs["post_processor"] = tok_from_file.post_processor;
-                local_kwargs["tokenizer_padding"] = tok_from_file.padding;
-                local_kwargs["tokenizer_truncation"] = tok_from_file.truncation;
+                local_kwargs["tokenizer_padding"] = tok_from_file.tokenizer.padding;
+                local_kwargs["tokenizer_truncation"] = tok_from_file.tokenizer.truncation;
 
                 // Preserve truncation and padding baked into tokenizer.json so that classes
                 // with a custom __init__ that rebuild the backend tokenizer from scratch
                 // can still access these settings.
-                if (tok_from_file.truncation is not null)
+                if (tok_from_file.tokenizer.truncation is not null)
                 {
-                    local_kwargs["_json_truncation"] = tok_from_file.truncation;
+                    local_kwargs["_json_truncation"] = tok_from_file.tokenizer.truncation;
                 }
 
-                if (tok_from_file.padding is not null)
+                if (tok_from_file.tokenizer.padding is not null)
                 {
-                    local_kwargs["_json_padding"] = tok_from_file.padding;
+                    local_kwargs["_json_padding"] = tok_from_file.tokenizer.padding;
                 }
 
                 // Extract precompiled SentencePiece charsmap from tokenizer.json normalizer
                 // when present (e.g. T5 tokenizers converted with SentencePiece >= 2.x).
-                var normalizer_config = tokenizer_json.GetValueOrDefault("normalizer");
+                NormalizerInfo normalizer_config = tokenizer_json.normalizer;
+
+                var normalizers = new List<NormalizerInfo>();
 
                 if (normalizer_config is not null)
                 {
-                    if (normalizer_config.GetValueOrDefault("type", null) == "Sequence")
+                    if (normalizer_config.type == "Sequence")
                     {
-                        normalizer_config = normalizer_config["normalizers"];
+                        normalizers = normalizer_config.normalizers;
                     }
                     else if (!ObjectHelper.IsList(normalizer_config))
                     {
-                        normalizer_config = new List<dynamic>() { normalizer_config };
+                        normalizers = new List<NormalizerInfo>() { normalizer_config };
                     }
 
-                    foreach (var normalizer in normalizer_config)
+                    foreach (var normalizer in normalizers)
                     {
-                        if (normalizer.GetValueOrDefault("type") == "Precompiled" && normalizer.ContainsKey("precompiled_charsmap")) ////to do
+                        if (normalizer.type == "Precompiled" && normalizer.precompiled_charsmap is not null)
                         {
-                            local_kwargs["_spm_precompiled_charsmap"] = Convert.FromBase64String(normalizer["precompiled_charsmap"]);
+                            local_kwargs["_spm_precompiled_charsmap"] = Convert.FromBase64String(normalizer.precompiled_charsmap);
                             break;
                         }
                     }
                 }
 
-                vocab = tokenizer_json.GetValueOrDefault("model", new Dictionary<string, dynamic>()).GetValueOrDefault("vocab", null);
+                vocab = tokenizer_json.model.vocab;
 
                 if (this.model is null)
                 {
@@ -415,10 +427,10 @@ namespace TransformersSharp.tokenization_utils
 
                 model_type = cls.getattr<dynamic>("model", null);
 
-                if (tokenizer_json.GetValueOrDefault("model", new Dictionary<string, dynamic>()).ContainsKey("merges") && (model_type is not null && model_type.Name == "BPE"))
+                if (tokenizer_json.model.merges.HasValue() && (model_type is not null && model_type == "BPE"))
                 {
-                    merges = tokenizer_json["model"]["merges"];
-                    merges = null; // merges.SelectMany(item => merge is string ? merge.Split(' ') : tuple(merge)).ToList(); ////to do
+                    merges = tokenizer_json.model.merges;
+                    merges = (merges as List<dynamic>).SelectMany(item => (item is string ? (item as string).Split(' ').ToList() : item as List<string>)).ToList();
                     local_kwargs["merges"] = merges;
                 }
 
@@ -474,7 +486,7 @@ namespace TransformersSharp.tokenization_utils
             }
 
             // Generate merges automatically when not provided for BPE tokenizers
-            if (merges is null && this.model is not null && this.model.Name == "BPE" && ObjectHelper.IsDictionary(vocab))
+            if (merges is null && this.model is not null && this.model.type == "BPE" && ObjectHelper.IsDictionary(vocab))
             {
                 // Gather special tokens from kwargs to skip in merge generation
                 Func<IEnumerable<dynamic>, List<string>> _iter_special_tokens = null;
@@ -536,7 +548,7 @@ namespace TransformersSharp.tokenization_utils
         /// <summary>
         /// Updates the underlying post processor with the current `bos_token` and `eos_token`.
         /// </summary>
-        public void update_post_processor() ////to do
+        public void update_post_processor()
         {
             var bos = this.bos_token;
             var bos_token_id = this.bos_token_id;
@@ -557,21 +569,24 @@ namespace TransformersSharp.tokenization_utils
             var single = $"{(this.add_bos_token ? (bos + ":0 ") : "")}$A:0{(this.add_eos_token ? (" " + eos + ":0") : "")}";
             var pair = $"{single}{(this.add_bos_token ? (" " + bos + ":1") : "")} $B:1{(this.add_eos_token ? (" " + eos + ":1") : "")}";
 
-            var special_tokens = new List<dynamic>();
+            var special_tokens = new Dictionary<string, PostProcessorSpecialTokenInfo>();
 
             if (this.add_bos_token)
             {
-                special_tokens.Add((bos, bos_token_id));
+                special_tokens.Add(bos, new PostProcessorSpecialTokenInfo() { id = bos, ids = [bos_token_id.Value], tokens = [bos] });
             }
 
             if (this.add_eos_token)
             {
-                special_tokens.Add((eos, eos_token_id));
+                special_tokens.Add(eos, new PostProcessorSpecialTokenInfo() { id = eos, ids = [eos_token_id.Value], tokens = [eos] });
             }
 
-            //this._tokenizer.post_processor = processors.TemplateProcessing( ////to do
-            //    single = single, pair = pair, special_tokens = special_tokens
-            //);
+            this._tokenizer.post_processor = new TemplateProcessing(new PostProcessorInfo()
+            {
+                single = TemplateProcessing.parseSingleOrPair(single),
+                pair = TemplateProcessing.parseSingleOrPair(pair),
+                special_tokens = special_tokens
+            });
         }
 
         /// <summary>
@@ -593,7 +608,7 @@ namespace TransformersSharp.tokenization_utils
         /// <param name="fix_mistral_regex"></param>
         /// <param name="kwargs"></param>
         /// <returns></returns>
-        private async Task<dynamic> _patch_mistral_regex(TokenizersBackend cls, dynamic tokenizer,
+        private async Task<dynamic> _patch_mistral_regex(TokenizersBackend cls, Tokenizer tokenizer,
                                             string pretrained_model_name_or_path,
                                             dynamic token = null,
                                             string cache_dir = null,
@@ -673,7 +688,7 @@ namespace TransformersSharp.tokenization_utils
                 // Expose the `fix_mistral_regex` flag on the tokenizer when provided, even if no correction is applied.
                 if (init_kwargs is not null && init_kwargs.ContainsKey("fix_mistral_regex"))
                 {
-                    tokenizer.setattr("fix_mistral_regex", init_kwargs["fix_mistral_regex"]);
+                    tokenizer.setattr("fix_mistral_regex", init_kwargs["fix_mistral_regex"] as object);
                 }
 
                 // only warn if it's not explicitly passed
@@ -689,16 +704,19 @@ namespace TransformersSharp.tokenization_utils
                 {
                     tokenizer.setattr("fix_mistral_regex", true);
 
-                    var split_pretokenizer = new Split(pattern: @"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+",
-                        behavior: SplitDelimiterBehavior.Isolated, false);
+                    var split_pretokenizer = new Split(new PreTokenizerInfo()
+                    {
+                        pattern = new PatternInfo() { Regex = @"[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]*[\p{Ll}\p{Lm}\p{Lo}\p{M}]+|[^\r\n\p{L}\p{N}]?[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}]+[\p{Ll}\p{Lm}\p{Lo}\p{M}]*|\p{N}| ?[^\s\p{L}\p{N}]+[\r\n/]*|\s*[\r\n]+|\s+(?!\S)|\s+" },
+                        behavior = "isolated"
+                    });
 
                     var current_pretokenizer = tokenizer.pre_tokenizer;
 
                     // Check if it's already a Sequence
-                    if (current_pretokenizer is Sequence)
+                    if (current_pretokenizer is TokenizersSharp.core.preTokenizer.Sequence seq)
                     {
                         // Replace the first element (the Split pattern)
-                        tokenizer.pre_tokenizer[0] = split_pretokenizer;
+                        seq.tokenizers[0] = split_pretokenizer;
                     }
                     else
                     {
@@ -706,11 +724,13 @@ namespace TransformersSharp.tokenization_utils
                         // work correctly with the Split pre-tokenizer and causes spaces to be lost during encoding
                         if (current_pretokenizer is Metaspace)
                         {
-                            current_pretokenizer = new ByteLevel(addPrefixSpace: false, useRegex: false);
+                            current_pretokenizer = new TokenizersSharp.core.preTokenizer.ByteLevel(new PreTokenizerInfo() { add_prefix_space = false, use_regex = false });
                         }
 
                         // Not a Sequence, so create one with Split + current pretokenizer
-                        tokenizer.pre_tokenizer = new Sequence([split_pretokenizer, current_pretokenizer]);
+                        TokenizersSharp.core.preTokenizer.Sequence sequence = new TokenizersSharp.core.preTokenizer.Sequence(new PreTokenizerInfo());
+                        tokenizer.pre_tokenizer = sequence;
+                        sequence.tokenizers = [split_pretokenizer, current_pretokenizer];
                     }
                 }
             }
@@ -728,9 +748,9 @@ namespace TransformersSharp.tokenization_utils
         private Dictionary<string, dynamic> _convert_from_tiktoken(PreTrainedTokenizerBase cls, string vocab_file, Dictionary<string, dynamic> local_kwargs)
         {
             // `added_tokens_decoder` is a (token_id -> token) dict of tokens that may not be contiguous
-            Dictionary<int, string> added_tokens_decoder = new Dictionary<int, string>();
+            Dictionary<int, dynamic> added_tokens_decoder = new Dictionary<int, dynamic>();
 
-            foreach (var item in (local_kwargs.GetValueOrDefault("added_tokens_decoder") ?? new Dictionary<string, dynamic>()))
+            foreach (var item in (local_kwargs.GetValueOrDefault("added_tokens_decoder") ?? new Dictionary<int, dynamic>()))
             {
                 var token_id = item.Key;
                 var token = item.Value;
@@ -788,7 +808,7 @@ namespace TransformersSharp.tokenization_utils
 
         public override Dictionary<string, int> getVocab()
         {
-            return this._tokenizer.getVocab(with_added_tokens: true);
+            return this._tokenizer.get_vocab(with_added_tokens: true);
         }
 
         protected override int _convert_token_to_id_with_added_voc(string token)
@@ -800,8 +820,37 @@ namespace TransformersSharp.tokenization_utils
                 return this.unk_token_id;
             }
 
-            return index;
+            return index.Value;
         }
+
+        protected override int _add_tokens(List<dynamic> new_tokens, bool special_tokens = false)
+        {
+            if (special_tokens)
+            {
+                return this._tokenizer.add_special_tokens(new_tokens);
+            }
+
+            return this._tokenizer.add_tokens(new_tokens);
+        }
+
+        public override List<string> convert_ids_to_tokens(List<int> ids, bool skip_special_tokens = false)
+        {
+            // this.all_special_ids is an @property which may be slow, so only compute it once before the loop
+            var ids_to_skip = skip_special_tokens ? this.all_special_ids.ToHashSet() : [];
+            var tokens = new List<string>();
+
+            foreach (var index in ids)
+            {
+                if (ids_to_skip.Contains(index))
+                {
+                    continue;
+                }
+
+                tokens.Add(this._tokenizer.id_to_token(index));
+            }
+
+            return tokens;
+        }     
     }
 }
 

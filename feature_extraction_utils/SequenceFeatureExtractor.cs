@@ -130,7 +130,7 @@ namespace TransformersSharp.feature_extraction_utils
                     // An already-batched numpy array can be used as-is; splitting it
                     // into a list of per-example arrays is pure overhead and is very
                     // slow for large inputs (e.g. long audio).
-                    processed_features[key] = (value as List<dynamic>).Select(v => generic.to_numpy(v)).ToList();
+                    processed_features[key] = (value as IEnumerable<dynamic>).Select(v => generic.to_numpy(v)).ToList();
                 }
             }
 
@@ -189,12 +189,14 @@ namespace TransformersSharp.feature_extraction_utils
                         batch_outputs[key] = new List<dynamic>();
                     }
 
-                    if (value.dtype == np.dtype("float64")) ////to do
+                    dynamic v = value;
+
+                    if (value.dtype == np.dtype("float64"))
                     {
-                        var v = value.astype(np.float32); ////to do
+                        v = value.astype(np.float32);
                     }
 
-                    batch_outputs[key].Add(value);
+                    batch_outputs[key].Add(v);
                 }
             }
 
@@ -224,8 +226,15 @@ namespace TransformersSharp.feature_extraction_utils
 
             if (max_length is not null && pad_to_multiple_of is not null && (max_length.Value % pad_to_multiple_of.Value != 0))
             {
+                max_length = (long)(Math.Floor(max_length.Value * 1.0 / pad_to_multiple_of.Value) + 1) * pad_to_multiple_of;
+            }
+
+            if (return_attention_mask == true && !processed_features.ContainsKey("attention_mask"))
+            {
                 processed_features["attention_mask"] = np.ones(length, dtype: np.int32);
             }
+
+            NDArray nd = null;
 
             if (needs_to_be_padded)
             {
@@ -235,22 +244,36 @@ namespace TransformersSharp.feature_extraction_utils
                 {
                     if (return_attention_mask == true)
                     {
-                        processed_features["attention_mask"] = np.pad(processed_features["attention_mask"], (0, difference));
+                        processed_features["attention_mask"] = np.pad(processed_features["attention_mask"], new int[] { 0, (int)difference });
                     }
 
-                    dynamic padding_shape = this.feature_size > 1 ? ((0, difference), (0, 0)) : (0, difference);
+                    if (this.feature_size > 1)
+                    {
+                        nd = np.pad(required_input, new int[,] { { 0, (int)difference }, { 0, 0 } }, "constant", constant_values: this.padding_value);
+                    }
+                    else
+                    {
+                        nd = np.pad(required_input, new int[] { 0, (int)difference }, "constant", constant_values: this.padding_value);
+                    }
 
-                    processed_features[this.model_input_names[0]] = np.pad(required_input, padding_shape, "constant", constant_values: this.padding_value);
+                    processed_features[this.model_input_names[0]] = nd;
                 }
                 else if (this.padding_side == "left")
                 {
                     if (return_attention_mask == true)
                     {
-                        processed_features["attention_mask"] = np.pad(processed_features["attention_mask"], (difference, 0));
+                        processed_features["attention_mask"] = np.pad(processed_features["attention_mask"], new int[] { (int)difference, 0 });
 
-                        dynamic padding_shape = this.feature_size > 1 ? ((difference, 0), (0, 0)) : (difference, 0);
+                        if (this.feature_size > 1)
+                        {
+                            nd = np.pad(required_input, new int[,] { { (int)difference, 0 }, { 0, 0 } }, "constant", constant_values: this.padding_value);
+                        }
+                        else
+                        {
+                            nd = np.pad(required_input, new int[] { (int)difference, 0 }, "constant", constant_values: this.padding_value);
+                        }
 
-                        processed_features[this.model_input_names[0]] = np.pad(required_input, padding_shape, "constant", constant_values: this.padding_value);
+                        processed_features[this.model_input_names[0]] = nd;
                     }
                 }
                 else
@@ -289,7 +312,7 @@ namespace TransformersSharp.feature_extraction_utils
                 max_length = ((int)(Math.Floor(max_length.Value * 1.0 / pad_to_multiple_of.Value)) + 1) * pad_to_multiple_of.Value;
             }
 
-            var needs_to_be_truncated = required_input.Count > max_length;
+            var needs_to_be_truncated = LengthHelper.GetLength(required_input) > max_length;
 
             if (needs_to_be_truncated)
             {
@@ -313,13 +336,14 @@ namespace TransformersSharp.feature_extraction_utils
         protected string _get_padding_strategies(dynamic padding = null, long? max_length = null)
         {
             padding ??= false;
+            string strPadding = padding?.ToString()?.ToLower();
 
             string padding_strategy = null;
 
             // Get padding strategy
-            if (padding != false)
+            if (strPadding != "false")
             {
-                if (padding == true)
+                if (strPadding == "true")
                 {
                     padding_strategy = PaddingStrategy.LONGEST;  // Default to pad to the longest sequence in the batch
                 }

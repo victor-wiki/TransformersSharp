@@ -1,24 +1,28 @@
 ﻿using NaturalSort.Extension;
+using Newtonsoft.Json;
 using PyException.common;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
+using System.Reflection;
 using TorchSharp;
+using TorchSharp.Modules;
 using TransformersSharp.Extension;
 using TransformersSharp.generation.configuration_utils;
 using TransformersSharp.modeling_rope_utils;
 using TransformersSharp.quantization_config;
 using TransformersSharp.utils;
+using static Tensorboard.CostGraphDef.Types;
 
 namespace TransformersSharp.configuration_utils
 {
     public class PreTrainedConfig : PushToHubMixin // HeterogeneousConfigMixin ////to do
     {
-        private string _auto_class { get; set; }
-        private string _name_or_path = null;
-        private string _commit_hash = null;
-        private bool? _output_attentions = null;
-        private dynamic _attn_implementation_internal = null;
-        private string _experts_implementation = null;
+        internal string _auto_class { get; set; }
+        internal string _name_or_path { get; set; }
+        internal string _commit_hash { get; set; }
+        private bool? _output_attentions { get; set; }
+        internal dynamic _attn_implementation_internal { get; set; }
+        internal string _experts_implementation { get; set; }
         private static string _FLOAT_TAG_KEY = "__float__";
         private static readonly Dictionary<string, float> _FLOAT_TAG_VALUES = new Dictionary<string, float>() { { "Infinity", float.PositiveInfinity }, { "-Infinity", float.NegativeInfinity }, { "NaN", float.NaN } };
         private RotaryEmbeddingConfigMixin _rotaryEmbeddingConfigMixin = null;
@@ -29,8 +33,8 @@ namespace TransformersSharp.configuration_utils
         public static string base_config_key { get; set; } = "";
         public Dictionary<string, PreTrainedConfig> sub_configs { get; set; } = new Dictionary<string, PreTrainedConfig>();
         public bool has_no_defaults_at_init { get; set; } = false;
-        public List<string> keys_to_ignore_at_inference { get; set; } = new List<string>();
-        public Dictionary<string, string> attribute_map { get; set; } = new Dictionary<string, string>();
+        public virtual List<string> keys_to_ignore_at_inference { get; set; } = new List<string>();
+        public virtual Dictionary<string, string> attribute_map { get; set; } = new Dictionary<string, string>();
         public Dictionary<string, dynamic> base_model_tp_plan { get; set; }
         public Dictionary<string, dynamic> base_model_fsdp_plan { get; set; } = new Dictionary<string, dynamic>()
         {
@@ -43,18 +47,27 @@ namespace TransformersSharp.configuration_utils
         public List<List<string>> base_model_ep_plan { get; set; }
         public QuantizationConfigMixin quantization_config { get; set; }
 
+        public bool use_weighted_layer_sum { get; set; }
+        public virtual int num_hidden_layers { get; set; }
+        public virtual int hidden_size { get; set; }
         // Attributes set internally when saving and used to infer model
         // class for `Auto` mapping
         public virtual string model_type { get; }
         public string transformers_version { get; set; }
         public List<string> architectures { get; set; }
+        public virtual long? vocab_size { get; set; }
+        public virtual int? pad_token_id { get; set; }
+        public virtual int? bos_token_id { get; set; }
+        public virtual int? eos_token_id { get; set; }
+        public virtual float mask_time_prob { get; set; }
+        public virtual int max_source_positions { get; set; }
 
         // Common attributes for all models
         public bool? output_hidden_states { get; set; } = false;
         public bool? return_dict { get; set; } = true;
         public dynamic dtype { get; set; }
         public int chunk_size_feed_forward { get; set; } = 0;
-        public bool is_encoder_decoder { get; set; }
+        public virtual bool is_encoder_decoder { get; set; }
         public int? num_labels { get; set; }
 
         // Fine-tuning task arguments
@@ -66,6 +79,9 @@ namespace TransformersSharp.configuration_utils
         public dynamic experts_implementation_internal { get; set; }
         public dynamic experts_implementation { get; set; }
         public RotaryEmbeddingConfigMixin RotaryEmbeddingConfigMixin => this._rotaryEmbeddingConfigMixin;
+        public Dictionary<string, Dictionary<string, dynamic>> custom_pipelines { get; set; }
+        public Dictionary<string, dynamic> auto_map { get; set; }
+        public Dictionary<string, dynamic> kwargs { get; set; }
 
         public dynamic attn_implementation
         {
@@ -93,16 +109,18 @@ namespace TransformersSharp.configuration_utils
             }
         }
 
-        public PreTrainedConfig(Dictionary<string, dynamic> kwargs)
+        public PreTrainedConfig(Dictionary<string, dynamic> kwargs = null)
         {
             kwargs ??= new Dictionary<string, dynamic>();
+
+            this.kwargs = kwargs;
 
             this._rotaryEmbeddingConfigMixin = new RotaryEmbeddingConfigMixin();
 
             Type cls = kwargs.pop("cls", typeof(PreTrainedConfig));
 
             // Extract only the fields that are part of the dataclass
-            var dataclass_fields = cls.GetProperties();
+            var dataclass_fields = cls.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
             var fieldNames = dataclass_fields.Select(item => item.Name).ToArray();
             var standard_kwargs = kwargs.Where(item => fieldNames.Contains(item.Key)).ToDictionary();
 
@@ -203,7 +221,6 @@ namespace TransformersSharp.configuration_utils
             var per_layer_config = kwargs.pop("per_layer_config", null);
             var properties = ObjectHelper.GetProperties(this);
 
-
             // Additional attributes without default values
             foreach (var kv in kwargs)
             {
@@ -225,7 +242,7 @@ namespace TransformersSharp.configuration_utils
                 }
                 catch (Exception ex)
                 {
-                    LogHelper.LogError($"Can't set {key} with value {value} for {this.GetType().Name}");
+                    LogHelper.LogError($"Can't set {key} with value {value} for {this.GetName()}");
                     throw ex;
                 }
             }
@@ -604,11 +621,13 @@ namespace TransformersSharp.configuration_utils
                     config_dict[key] = value;
                     to_remove.Add(key);
                 }
-                else if (value != "auto")
+                else if (value?.ToString() != "auto")
                 {
                     config_dict[key] = value;
                 }
             }
+
+            config_dict["cls"] = cls;
 
             PreTrainedConfig config = (PreTrainedConfig)Activator.CreateInstance(cls, config_dict);
 
@@ -712,13 +731,17 @@ namespace TransformersSharp.configuration_utils
             {
                 config_to_return = ObjectHelper.Clone(config_to_return);
                 var prefix_to_keep = decoder == true ? "decoder" : "encoder";
+                Dictionary<string,dynamic> dict = config_to_return.to_dict();
 
-                foreach (var key in config_to_return.to_dict())
+                foreach (var item in dict)
                 {
+                    string key = item.Key;
+                    dynamic value = item.Value;
+
                     // NOTE: We can't discard keys because:
                     // 1) we can't truly delete a cls attribute on a dataclass; 2) we can't set the value to `None` due to
                     // strict validation. So we just keep it as is, since there are only a couple old models falling in this condition
-                    if (key.StartWith(prefix_to_keep))
+                    if (key.StartsWith(prefix_to_keep))
                     {
                         string new_key = null;
 
@@ -735,24 +758,57 @@ namespace TransformersSharp.configuration_utils
                         // e.g. encoder_hidden_act -> hidden_act
                         else
                         {
-                            new_key = key.SubString(prefix_to_keep.Length + 1);
+                            new_key = key.Substring(prefix_to_keep.Length + 1);
                         }
 
                         // Does the class map the new key into a different attribute name at read time? if so, let's write
                         // into that attribute instead
-                        if (config_to_return.ContainsKey(new_key))
+                        if ((config_to_return as object).hasattr(new_key))
                         {
                             new_key = config_to_return.attribute_map[new_key];
                         }
 
-                        var value = config_to_return.getattr<string>(key);
+                        value = (config_to_return as object).getattr<dynamic>(key);
 
-                        config_to_return.setattr(new_key, value);
+                        (config_to_return as object).setattr(new_key, value as object);
                     }
                 }
             }
 
             return config_to_return;
         }
+
+        public Dictionary<string, dynamic> to_dict()
+        {
+            return JsonConvert.DeserializeObject<Dictionary<string, dynamic>>(JsonConvert.SerializeObject(this));
+        }
+
+        /// <summary>
+        /// Checks if there are generation parameters in `PreTrainedConfig` instance. Note that
+        /// we should not save generation params in PreTrainedConfig, and we will raise error
+        /// if there are any.
+        /// </summary>
+        /// <returns></returns>
+        internal Dictionary<string, dynamic> _get_generation_parameters()
+        {
+            var generation_params = new Dictionary<string, dynamic>();
+
+            var default_config = !this.has_no_defaults_at_init ? this.to_dict() : new Dictionary<string, dynamic>();
+
+            foreach(var key in GenerationConfig._get_default_generation_params().Keys)
+            {
+                if(key == "use_cache")
+                {
+                    continue;  // common key for most models
+                }
+
+                if(this.hasattr(key) && this.getattr<dynamic>(key) is not null && default_config.ContainsKey(key))
+                {
+                    generation_params[key] = this.getattr<dynamic>(key);
+                }
+            }
+
+            return generation_params;
+        }       
     }
 }

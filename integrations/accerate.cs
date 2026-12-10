@@ -48,7 +48,7 @@ namespace TransformersSharp.integrations
         {
             if (device_map is string str)
             {
-                var no_split_modules = model.no_split_modules;
+                var no_split_modules = model._no_split_modules;
                 var no_placement_params = model.getattr<List<string>>("no_placement_params", null);
 
                 dynamic inferred_max_memory = null;

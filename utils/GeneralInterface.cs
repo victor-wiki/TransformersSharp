@@ -7,6 +7,7 @@
     public class GeneralInterface
     {
         protected Dictionary<string, Delegate> _global_mapping = new Dictionary<string, Delegate>();
+        protected Dictionary<string, Delegate> _local_mapping = new Dictionary<string, Delegate>();
 
         // Class instance object, so that a call to `register` can be reflected into all other files correctly, even if
         // a new instance is created (in order to locally override a given function)
@@ -14,6 +15,12 @@
         {
             get { return this._global_mapping; }
             set { this._global_mapping = value; }
+        }
+
+        public virtual Dictionary<string, Delegate> local_mapping
+        {
+            get { return this._local_mapping; }
+            set { this._local_mapping = value; }
         }
 
         public List<string> valid_keys()
@@ -28,7 +35,7 @@
 
         public dynamic get(string key, dynamic defaultValue = null)
         {
-            return this.global_mapping.GetValueOrDefault(key)?? defaultValue;
+            return this.local_mapping.GetValueOrDefault(key)?? this.global_mapping.GetValueOrDefault(key)?? defaultValue;
         }
     }
 }

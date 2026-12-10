@@ -1,4 +1,5 @@
 ﻿using HuggingFaceHubSharp;
+using Newtonsoft.Json.Linq;
 using NumSharp;
 using NumSharp.Utilities;
 using PyException.common;
@@ -7,6 +8,7 @@ using SharpUtility.Helper;
 using System.Numerics;
 using System.Reflection;
 using System.Text.RegularExpressions;
+using TokenizersSharp.core;
 using TorchSharp;
 using TransformersSharp.Extension;
 using TransformersSharp.Helper;
@@ -15,6 +17,7 @@ using static TorchSharp.torch;
 using hub = TransformersSharp.utils.hub;
 using TypeError = PyException.common.TypeError;
 using ValueError = PyException.common.ValueError;
+using OSError = PyException.common.OSError;
 
 namespace TransformersSharp.tokenization_utils
 {
@@ -31,7 +34,7 @@ namespace TransformersSharp.tokenization_utils
         private bool? _in_target_context_manager = null;
         protected Dictionary<string, dynamic> kwargs;
 
-        protected Dictionary<string, object> _special_tokens_map = null;
+        protected Dictionary<string, AddedToken> _special_tokens_map = null;
 
         public virtual Dictionary<string, string> vocab_files_names { get; } = new Dictionary<string, string>();
         public Dictionary<string, Dictionary<string, string>> pretrained_vocab_files_map { get; set; } = new Dictionary<string, Dictionary<string, string>>();
@@ -54,6 +57,8 @@ namespace TransformersSharp.tokenization_utils
         public int? pad_token_id { get { return this.__getattr__(nameof(pad_token_id)); } set { this.__setattr__(nameof(pad_token_id), value); } }
         public int? eos_token_id { get { return this.__getattr__(nameof(eos_token_id)); } set { this.__setattr__(nameof(eos_token_id), value); } }
         public int? bos_token_id { get { return this.__getattr__(nameof(bos_token_id)); } set { this.__setattr__(nameof(bos_token_id), value); } }
+        public virtual List<int> prefix_tokens { get; }
+        public string replace_word_delimiter_char { get; set; }
 
         // Special tokens support (moved from SpecialTokensMixin)
         // V5: Clean separation of named special tokens from extra special tokens
@@ -112,6 +117,7 @@ namespace TransformersSharp.tokenization_utils
                 foreach (var token in this._extra_special_tokens)
                 {
                     var token_str = token.ToString();
+
                     if (!seen.Contains(token_str))
                     {
                         all_toks.Add(token_str);
@@ -154,7 +160,7 @@ namespace TransformersSharp.tokenization_utils
             this.verbose = kwargs.pop("verbose", false);
 
             // V5: Separate storage for named special tokens and extra special tokens
-            this._special_tokens_map = this.SPECIAL_TOKENS_ATTRIBUTES.ToDictionary(item => item, item => (object)0);
+            this._special_tokens_map = this.SPECIAL_TOKENS_ATTRIBUTES.ToDictionary(item => item, item => default(AddedToken));
             this._extra_special_tokens = new List<dynamic>();  // List of extra model-specific special tokens
 
             // V5: track both explicit and auto-detected model-specific tokens
@@ -187,11 +193,11 @@ namespace TransformersSharp.tokenization_utils
 
                     if (value is string || value is AddedToken)
                     {
-                        this._special_tokens_map[key] = value;
+                        this._special_tokens_map[key] = value is string? new AddedToken(value): value;
 
                         if (this.hasattr(key))
                         {
-                            this.setattr(key, value as object);
+                            this.setattr(key, (value as object).ToString());
                         }
                     }
                     else
@@ -208,13 +214,13 @@ namespace TransformersSharp.tokenization_utils
                         continue;
                     }
 
-                    if (ObjectHelper.IsDictionary(value)) ////to do
+                    if (ObjectHelper.IsDictionary(value))
                     {
                         this._set_model_specific_special_tokens(special_tokens: value);
                     }
                     else if (ObjectHelper.IsListOrTuple(value))
                     {
-                        this._extra_special_tokens = value as List<dynamic>; ////to do
+                        this._extra_special_tokens = value as List<dynamic>;
                     }
                     else
                     {
@@ -327,7 +333,7 @@ namespace TransformersSharp.tokenization_utils
         /// <param name="verbose"></param>
         /// <param name="tokenizer_kwargs"></param>
         /// <param name="kwagrs"></param>
-        public dynamic call(dynamic text, dynamic text_pair, dynamic text_target, dynamic text_pair_target, bool add_special_tokens = true,
+        public dynamic call(dynamic text = null, dynamic text_pair = null, dynamic text_target = null, dynamic text_pair_target = null, bool add_special_tokens = true,
             dynamic padding = null, dynamic truncation = null, BigInteger? max_length = null, int stride = 0, bool is_split_into_words = false,
             int? pad_to_multiple_of = null, string padding_side = null, string return_tensors = null, bool? return_token_type_ids = null,
             bool? return_attention_mask = null, bool return_overflowing_tokens = false, bool return_special_tokens_mask = false,
@@ -496,7 +502,7 @@ namespace TransformersSharp.tokenization_utils
 
             Type cls = kwargs.pop("cls");
 
-            var clsInstance = get_toknizer(cls, kwargs) as PreTrainedTokenizerBase;
+            PreTrainedTokenizerBase clsInstance = get_toknizer(cls, kwargs);
 
             if (File.Exists(pretrained_model_name_or_path))
             {
@@ -716,7 +722,7 @@ namespace TransformersSharp.tokenization_utils
                     _commit_hash: commit_hash,
                     _is_local: is_local,
                     trust_remote_code: trust_remote_code,
-                   kwargs: kwargs.clone()
+                    kwargs: kwargs.clone()
                  );
         }
 
@@ -739,7 +745,7 @@ namespace TransformersSharp.tokenization_utils
 
             if (tokenizer_config_file is not null)
             {
-                init_kwargs = FileHelper.ReadFileAsJson(tokenizer_config_file);
+                init_kwargs = FileHelper.ReadFileAsJson(tokenizer_config_file);                          
 
                 // used in the past to check if the tokenizer class matches the class in the repo
                 init_kwargs.pop("tokenizer_class", null);
@@ -870,7 +876,7 @@ namespace TransformersSharp.tokenization_utils
                 foreach (var item in init_kwargs["added_tokens_decoder"] as Dictionary<string, dynamic>)
                 {
                     var idx = item.Key;
-                    var tk = item.Value;
+                    var tk = item.Value;                  
 
                     if (ObjectHelper.IsDictionary(tk))
                     {
@@ -901,7 +907,7 @@ namespace TransformersSharp.tokenization_utils
                     {
                         var key = item.Key;
                         var value = item.Value;
-
+                       
                         if (kwargs.ContainsKey(key) && kwargs[key] is not null)
                         {
                             continue; // User-provided kwargs take precedence
@@ -1011,7 +1017,7 @@ namespace TransformersSharp.tokenization_utils
             // for `sentencepiece` based tokenizer, we pass the sentencepiece model file directly.
             init_kwargs = this.convert_to_native_format(clsInstance, kwargs: init_kwargs);
 
-            dynamic tokenizer = numpy;
+            dynamic tokenizer = null;
 
             try
             {
@@ -1074,7 +1080,7 @@ namespace TransformersSharp.tokenization_utils
             return this._add_tokens(new_tokens, special_tokens: special_tokens);
         }
 
-        public virtual int _add_tokens(List<dynamic> new_tokens, bool special_tokens = false)
+        protected virtual int _add_tokens(List<dynamic> new_tokens, bool special_tokens = false)
         {
             throw new NotFiniteNumberException();
         }
@@ -1102,7 +1108,7 @@ namespace TransformersSharp.tokenization_utils
 
                 if (value is string || value is AddedToken)
                 {
-                    this._special_tokens_map[key] = value;
+                    this._special_tokens_map[key] = value is string? new AddedToken(value): value;
                 }
                 else
                 {
@@ -1234,7 +1240,7 @@ namespace TransformersSharp.tokenization_utils
         /// <param name="skip_special_tokens"></param>
         /// <param name="kwargs"></param>
         /// <returns></returns>
-        public virtual List<dynamic> decode(dynamic token_ids, bool skip_special_tokens = false, Dictionary<string, dynamic> kwargs = null)
+        public virtual List<dynamic> decode(dynamic token_ids, bool skip_special_tokens = false, bool output_char_offsets = false, Dictionary<string, dynamic> kwargs = null)
         {
             // Convert inputs to python lists
             token_ids = generic.to_py_obj(token_ids);
@@ -1812,18 +1818,27 @@ namespace TransformersSharp.tokenization_utils
             return sequence;
         }
 
-        public static PreTrainedTokenizerBase get_toknizer(Type type, Dictionary<string, dynamic> kwargs = null)
+        public static PreTrainedTokenizerBase get_toknizer(Type type, Dictionary<string, dynamic> kwargs = null, bool useDefaultConstructor = true)
         {
             kwargs ??= new Dictionary<string, dynamic>();
             kwargs["cls"] = type;
 
             var constructors = type.GetConstructors();
 
-            ConstructorInfo constructorInfo = constructors.FirstOrDefault(item => item.GetParameters().Length == 0 || (item.GetParameters().Length == 1 && item.GetParameters().First().Name == "kwargs"));
+            ConstructorInfo constructorInfo = null; 
+            
+            if(useDefaultConstructor)
+            {
+                constructorInfo = constructors.FirstOrDefault(item => item.GetParameters().Length == 0 || (item.GetParameters().Length == 1 && item.GetParameters().First().Name == "kwargs"));
+            }
+            else
+            {
+                constructorInfo = constructors.FirstOrDefault(item => item.GetParameters().Length > 1);
+            }
 
             if (constructorInfo == null)
             {
-                constructorInfo = constructors.FirstOrDefault(item => item.GetParameters().Length > 1);
+                throw new Exception($"Constructor not found for {type.Name}.");
             }
 
             var parameters = constructorInfo.GetParameters();
@@ -1843,7 +1858,7 @@ namespace TransformersSharp.tokenization_utils
                 }
             }
 
-            return Activator.CreateInstance(type, callingParameters.ToArray()) as PreTrainedTokenizerBase;
+            return (PreTrainedTokenizerBase)Activator.CreateInstance(type, callingParameters.ToArray());
         }
 
         protected dynamic __getattr__(string key)
@@ -1860,7 +1875,7 @@ namespace TransformersSharp.tokenization_utils
 
                 if (this._special_tokens_map != null)
                 {
-                    token_value = this._special_tokens_map.get<dynamic>(key_without_id);
+                    token_value = this._special_tokens_map.GetValueOrDefault(key_without_id);
                 }
 
                 if (token_value is null)
@@ -1905,7 +1920,7 @@ namespace TransformersSharp.tokenization_utils
                     throw new ValueError($"Cannot set a non-string value as the {key_without_id}");
                 }
 
-                this._special_tokens_map[key_without_id] = value;
+                this._special_tokens_map[key_without_id] = value is string? new AddedToken() { content = value }: value;
 
                 return;
             }
@@ -1915,7 +1930,7 @@ namespace TransformersSharp.tokenization_utils
             {
                 if (key != key_without_id && value is not null && ObjectHelper.IsListOrTuple(value))
                 {
-                    value = (value as List<dynamic>).Select(v => this.convert_ids_to_tokens(v)).ToList(); ////to do
+                    value = (value as List<dynamic>).Select(v => this.convert_ids_to_tokens(v)).ToList();
                 }
 
                 if (!ObjectHelper.IsListOrTuple(value) && value is not null)
@@ -1932,6 +1947,11 @@ namespace TransformersSharp.tokenization_utils
         protected string get_key_without_id(string key)
         {
             return key.EndsWith("_ids") || key.EndsWith("_id") ? key.RemoveSuffix("_ids").RemoveSuffix("_id") : key; ;
+        }
+
+        internal virtual List<Dictionary<string, dynamic>> _get_word_offsets(List<Dictionary<string, dynamic>> offsets, string word_delimiter_char = " ")
+        {
+            throw new NotImplementedException();
         }
     }
 }

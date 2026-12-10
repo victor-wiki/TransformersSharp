@@ -1,6 +1,6 @@
 ﻿using SharpUtility.Helper;
 using Tiktoken.Encodings;
-using Tokenizers.HuggingFace.Tokenizer;
+using TokenizersSharp.core;
 
 namespace TransformersSharp.conversion
 {
@@ -26,7 +26,7 @@ namespace TransformersSharp.conversion
 
         public static Dictionary<byte[], int> load_tiktoken_bpe(string tiktoken_url)
         {
-            var ranks = EncodingLoader.LoadEncodingFromFile("my_encoding.tiktoken").ToDictionary();
+            var ranks = EncodingLoader.LoadEncodingFromFile(tiktoken_url).ToDictionary();
 
             return ranks;
         }

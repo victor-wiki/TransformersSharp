@@ -1,6 +1,8 @@
 ﻿using NumSharp;
+using SharpUtility.Extension;
 using SharpUtility.Helper;
 using TorchSharp;
+using TorchSharpUtility.Helper;
 using TransformersSharp.Helper;
 using TransformersSharp.Model;
 using TransformersSharp.utils;
@@ -121,7 +123,6 @@ namespace TransformersSharp.feature_extraction_utils
             return false;
         }
 
-
         private (Func<dynamic, bool>, Func<dynamic, string, dynamic>) _get_is_as_tensor_fns(string tensor_type = null)
         {
             if (tensor_type is null)
@@ -177,6 +178,10 @@ namespace TransformersSharp.feature_extraction_utils
                         {
                             return torch.from_array(TorchHelper.Get2DimensonArray<float>(nda));
                         }
+                        else if(nda.shape.Length == 3)
+                        {
+                            return torch.from_array(TorchHelper.Get3DimensonArray<float>(nda));
+                        }
                         else
                         {
                             throw new NotImplementedException();
@@ -229,15 +234,78 @@ namespace TransformersSharp.feature_extraction_utils
                         }
                     }
 
-                    var array = ArrayHelper.ToRectangular(items.Select(item => (item as NDArray).GetData<float>().ToArray()).ToArray());
-
-                    return np.asarray(array, dtype: dtype);
+                    return np.stack(items.Select(item => item as NDArray).ToArray(), axis: 0, dtype:dtype); // np.asarray(array, dtype: dtype);                   
                 };
 
                 is_tensor = generic.is_numpy_array;
             }
 
             return (is_tensor, as_tensor);
+        }
+
+        public BatchFeature to(List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null)
+        {
+            args ??= new List<dynamic>();
+            kwargs ??= new Dictionary<string, dynamic>();
+
+            var device = kwargs.get<string>("device");
+            var non_blocking = kwargs.get("non_blocking", false);
+
+            // Check if the args are a device or a dtype
+            if (device is null && args.Count > 0)
+            {
+                // device should be always the first argument
+                var arg = args[0];
+
+                if (generic.is_torch_dtype(arg))
+                {
+
+                }
+                else if (arg is string || generic.is_torch_device(arg) || arg is int)
+                {
+                    device = arg;
+                }
+                else
+                {
+                    // it's something else
+                    throw new ValueError($"Attempting to cast a BatchFeature to type {arg}. This is not supported.");
+                }
+            }
+
+            Func<dynamic, dynamic> maybe_to = null;
+
+            // We cast only floating point tensors to avoid issues with tokenizers casting `LongTensor` to `FloatTensor`
+            maybe_to = (v) =>
+            {
+                // check if v is a floating point tensor
+                if (v is torch.Tensor && device is not null)
+                {
+                    return (v as torch.Tensor).to(device: device, non_blocking: non_blocking);
+                }
+                // recursively handle lists and tuples
+                else if (ObjectHelper.IsListOrTuple(v))
+                {
+                    var items = v as List<dynamic>;
+
+                    for (var i = 0; i < items.Count; i++)
+                    {
+                        items[i] = maybe_to(items[i]);
+                    }
+                }               
+
+                return v;
+            };
+
+            var dict = this.ToDictionary(item => item.Key, item => maybe_to(item.Value));
+
+            this.Clear();
+
+            foreach (var (key, value) in dict)
+            {
+                this.Add(key, value);
+            }
+
+            return this;
         }
     }
 }

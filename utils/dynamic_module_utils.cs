@@ -18,7 +18,7 @@ namespace TransformersSharp.utils
         /// <param name="error_message"></param>
         /// <param name="upstream_repo"></param>
         /// <returns>The resolved `trust_remote_code` value.</returns>
-        public static string resolve_trust_remote_code(dynamic trust_remote_code, string model_name, bool has_local_code, bool has_remote_code,
+        public static bool resolve_trust_remote_code(bool? trust_remote_code, string model_name, bool has_local_code, bool has_remote_code,
                                                         string error_message = null, string upstream_repo = null)
         {
             if (error_message is null)
@@ -53,7 +53,7 @@ namespace TransformersSharp.utils
                 {
                     try
                     {
-                        while (trust_remote_code)
+                        while (trust_remote_code == true)
                         {
                             Console.WriteLine($"{error_message} You can inspect the repository content at https://hf.co/{model_name}.\n" +
                                               $"You can avoid this prompt in future by passing the argument `trust_remote_code=True`.\n\n" +
@@ -79,13 +79,13 @@ namespace TransformersSharp.utils
                 }
             }
 
-            if (has_remote_code && !has_local_code && !trust_remote_code)
+            if (has_remote_code && !has_local_code && trust_remote_code != true)
             {
                 throw new Exception($"{error_message} You can inspect the repository content at https://hf.co/{model_name}.\n" +
                                     "Please pass the argument `trust_remote_code=True` to allow custom code to be run.");
             }
 
-            return trust_remote_code;
+            return trust_remote_code ?? false;
         }
 
         /// <summary>

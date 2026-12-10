@@ -37,6 +37,10 @@ namespace TransformersSharp.Helper
             {
                 return str.Length;
             }
+            else if(obj is char)
+            {
+                return 1;
+            }
 
             return 0;
         }

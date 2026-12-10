@@ -8,13 +8,13 @@ namespace TransformersSharp.tokenization
     /// </summary>
     public class Trie
     {
-        public List<string> _tokens = null;
-        private char _termination_char;
+        internal List<string> _tokens = null;
+        protected char _termination_char;
         public Dictionary<char, dynamic> data { get; set; }
 
-        public Trie(Dictionary<string, dynamic> args)
+        public Trie(List<dynamic> args)
         {
-            args ??= new Dictionary<string, dynamic>();
+            args ??= new List<dynamic>();
 
             this.data = new Dictionary<char, dynamic>();
             this._tokens = new List<string>();
@@ -26,9 +26,9 @@ namespace TransformersSharp.tokenization
         /// Updates the Trie with new tokens provided as arguments.
         /// </summary>
         /// <param name="args"></param>
-        public void update(Dictionary<string, dynamic> args)
+        public void update(List<dynamic> args)
         {
-            foreach (var token in args.Keys) ////to do
+            foreach (var token in args)
             {
                 this.add(token);
             }

@@ -20,7 +20,7 @@ namespace TransformersSharp.models.auto
             _TOKENIZER_MAPPING = new LazyAutoMapping(auto_mappings.CONFIG_MAPPING_NAMES, TOKENIZER_MAPPING_NAMES);
         }
 
-        public static readonly OrderedDictionary<string, string> TOKENIZER_MAPPING_NAMES = new OrderedDictionary<string, string>()
+        public static readonly OrderedDictionary<string, dynamic> TOKENIZER_MAPPING_NAMES = new OrderedDictionary<string, dynamic>()
         {
             {"EvollaModel", is_tokenizers_available? "TokenizersBackend": null},
             {"aimv2",  is_tokenizers_available? "CLIPTokenizer": null},

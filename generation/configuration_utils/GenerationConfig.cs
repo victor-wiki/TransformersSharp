@@ -1,8 +1,13 @@
-﻿using PyException.common;
+﻿using Newtonsoft.Json;
+using PyException.common;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
+using TransformersSharp.configuration_utils;
 using TransformersSharp.Extension;
+using TransformersSharp.modeling_utils;
+using TransformersSharp.utils;
 using static TorchSharp.torch;
+using hub = TransformersSharp.utils.hub;
 
 namespace TransformersSharp.generation.configuration_utils
 {
@@ -12,35 +17,37 @@ namespace TransformersSharp.generation.configuration_utils
     /// </summary>
     public class GenerationConfig : PushToHubMixin
     {
+        #region Fields
         private string _commit_hash;
         private bool? _from_model_config;
 
         // Tensor versions of token IDs, set by _prepare_special_tokens() at generation time
-        private Tensor _bos_token_tensor;
-        private Tensor _eos_token_tensor;
-        private Tensor _pad_token_tensor;
-        private Tensor _decoder_start_token_tensor;
+        internal dynamic _bos_token_tensor;
+        internal dynamic _eos_token_tensor;
+        internal Tensor _pad_token_tensor;
+        internal Tensor _decoder_start_token_tensor;
 
         // Hash to detect whether the instance was modified after loading
         private int? _original_object_hash;
 
-        public readonly string[] extra_output_flags = ["output_attentions", "output_hidden_states", "output_scores", "output_logits"];
+        public readonly string[] extra_output_flags = ["output_attentions", "output_hidden_states", "output_scores", "output_logits"];       
+        #endregion
 
         #region Properties
-        public int? max_length { get; set; }
-        public int? max_new_tokens { get; set; }
-        public int? min_length { get; set; }
+        public long? max_length { get; set; }
+        public long? max_new_tokens { get; set; }
+        public long? min_length { get; set; }
         public int? min_new_tokens { get; set; }
         public bool? early_stopping { get; set; }
         public float? max_time { get; set; }
         public dynamic stop_strings { get; set; }
         public bool? do_sample { get; set; }
-        public int? num_beams { get; set; }
+        public long? num_beams { get; set; }
         public bool? use_mtp { get; set; }
         public bool? use_cache { get; set; }
         public string cache_implementation { get; set; }
         public Dictionary<string, dynamic> cache_config { get; set; }
-        public int? max_cache_len { get; set; }
+        public long? max_cache_len { get; set; }
         public float? temperature { get; set; }
         public int? top_k { get; set; }
         public float? top_p { get; set; }
@@ -55,27 +62,27 @@ namespace TransformersSharp.generation.configuration_utils
         public int? no_repeat_ngram_size { get; set; }
         public List<List<int>> bad_words_ids { get; set; }
         public bool? renormalize_logits { get; set; }
-        public int? forced_bos_token_id { get; set; }
+        public long? forced_bos_token_id { get; set; }
         public dynamic forced_eos_token_id { get; set; }
         public bool? remove_invalid_values { get; set; }
         public (int, float)? exponential_decay_length_penalty { get; set; }
         public List<int> suppress_tokens { get; set; }
         public List<int> begin_suppress_tokens { get; set; }
-        public Dictionary<int, float> sequence_bias { get; set; }
+        public Dictionary<List<int>, float> sequence_bias { get; set; }
         public bool? token_healing { get; set; }
         public float? guidance_scale { get; set; }
         public dynamic watermarking_config { get; set; }
         public int? num_return_sequences { get; set; }
-        public float? output_attentions { get; set; }
+        public bool? output_attentions { get; set; }
         public bool? output_hidden_states { get; set; }
         public bool? output_scores { get; set; }
         public bool? output_logits { get; set; }
         public bool? return_dict_in_generate { get; set; }
-        public int? pad_token_id { get; set; }
-        public int? bos_token_id { get; set; }
+        public long? pad_token_id { get; set; }
+        public long? bos_token_id { get; set; }
         public dynamic eos_token_id { get; set; }
         public int? encoder_no_repeat_ngram_size { get; set; }
-        public dynamic decoder_start_token_id { get; set; }
+        public long? decoder_start_token_id { get; set; }
         public bool? is_assistant { get; set; }
         public int? num_assistant_tokens { get; set; }
         public string num_assistant_tokens_schedule { get; set; }
@@ -91,8 +98,32 @@ namespace TransformersSharp.generation.configuration_utils
         public bool? disable_compile { get; set; }
         public int? prefill_chunk_size { get; set; }
         public string transformers_version { get; set; }
+        public bool? return_token_timestamps { get; set; }
+        public dynamic return_timestamps { get; set; }
+        public bool? is_multilingual { get; set; }
+        public dynamic language { get; set; }
+        public string task { get; set; }
+        public int? num_frames { get; set; }
+        public float? logprob_threshold { get; set; }
+        public float? compression_ratio_threshold { get; set; }
+        public float? no_speech_threshold { get; set; }
+        public bool? condition_on_prev_tokens { get; set; }
+        public string prompt_condition_type { get; set; }
+        public Dictionary<string, int> lang_to_id { get; set; }
+        public Dictionary<string, int> task_to_id { get; set; }
+        public int? no_timestamps_token_id { get; set; }
+        public float? penalty_alpha { get; set; }
+        public dynamic dola_layers { get; set; }
+        public int? num_beam_groups { get; set; }
+        public dynamic constraints { get; set; }
+        public dynamic force_words_ids { get; set; }
+        public List<List<int>> alignment_heads { get; set; }
+        public bool? force_unique_generate_call { get; set; }
+        public bool? low_memory { get; set; }
+        public List<List<long?>> forced_decoder_ids { get; set; }
         #endregion
 
+        public GenerationConfig() { }
 
         public GenerationConfig(Dictionary<string, dynamic> kwargs)
         {
@@ -140,8 +171,8 @@ namespace TransformersSharp.generation.configuration_utils
             this.forced_eos_token_id = kwargs.pop("forced_eos_token_id", null);
             this.remove_invalid_values = kwargs.pop("remove_invalid_values", null);
             this.exponential_decay_length_penalty = kwargs.pop("exponential_decay_length_penalty", null);
-            this.suppress_tokens = kwargs.pop("suppress_tokens", null);
-            this.begin_suppress_tokens = kwargs.pop("begin_suppress_tokens", null);
+            this.suppress_tokens = this.GetTokens(kwargs.pop("suppress_tokens", null));
+            this.begin_suppress_tokens = this.GetTokens(kwargs.pop("begin_suppress_tokens", null));
             this.sequence_bias = kwargs.pop("sequence_bias", null);
             this.token_healing = kwargs.pop("token_healing", null);
             this.guidance_scale = kwargs.pop("guidance_scale", null);
@@ -152,7 +183,6 @@ namespace TransformersSharp.generation.configuration_utils
             {
                 this.watermarking_config = WatermarkingConfig.from_dict(this.watermarking_config, new Dictionary<string, dynamic>() { { "cls", typeof(WatermarkingConfig) } });
             }
-
 
             // Parameters that define the output variables of `generate`
             this.num_return_sequences = kwargs.pop("num_return_sequences", null);
@@ -188,6 +218,18 @@ namespace TransformersSharp.generation.configuration_utils
             this.compile_config = kwargs.pop("compile_config", null);
             this.disable_compile = kwargs.pop("disable_compile", null);
 
+            // Deprecated (moved to the Hub). TODO remove for v5
+            this.low_memory = kwargs.pop("low_memory", null);
+            this.penalty_alpha = kwargs.pop("penalty_alpha", null);
+            this.dola_layers = kwargs.pop("dola_layers", null);
+            //this.diversity_penalty = kwargs.pop("diversity_penalty", null);
+            this.num_beam_groups = kwargs.pop("num_beam_groups", null);
+            this.constraints = kwargs.pop("constraints", null);
+            this.force_words_ids = kwargs.pop("force_words_ids", null);
+
+            //var forced_decoder_ids = kwargs.pop("forced_decoder_ids", null);
+            //this.forced_decoder_ids = forced_decoder_ids != null ? (forced_decoder_ids as IEnumerable<object>).Select(item=> (item as List<object>).Select(t=>(long?)t).ToList()).ToList() : null;
+
             this.prefill_chunk_size = kwargs.pop("prefill_chunk_size", null);
 
             // Common attributes
@@ -205,7 +247,7 @@ namespace TransformersSharp.generation.configuration_utils
                     string key = item.Key;
                     object value = item.Value;
 
-                    try
+                    try ////????
                     {
                         this.setattr(key, value);
                     }
@@ -229,6 +271,21 @@ namespace TransformersSharp.generation.configuration_utils
 
             // Validate the values of the attributes
             this.validate(user_set_attributes: user_set_attributes);
+        }
+
+        private List<int> GetTokens(dynamic list)
+        {
+            if (list is null)
+            {
+                return null;
+            }
+
+            if (list is List<object> objects)
+            {
+                return objects.Select(item => Convert.ToInt32(item)).ToList();
+            }
+
+            return list;
         }
 
         /// <summary>
@@ -401,14 +458,14 @@ namespace TransformersSharp.generation.configuration_utils
                 // 2.6. other incorrect combinations
                 if (this.return_dict_in_generate != true)
                 {
-                    foreach (var extra_output_flag in this.extra_output_flags)
-                    {
-                        if (this.getattr<bool>(extra_output_flag) == true)
-                        {
-                            minor_issues[extra_output_flag] = $"`return_dict_in_generate` is NOT set to `true`, but `{extra_output_flag}` is. When " +
-                                $"`return_dict_in_generate` is not `true`, `{extra_output_flag}` is ignored.";
-                        }
-                    }
+                    //foreach (var extra_output_flag in this.extra_output_flags)
+                    //{
+                    //    if (this.getattr<bool>(extra_output_flag) == true) ////to do ????
+                    //    {
+                    //        minor_issues[extra_output_flag] = $"`return_dict_in_generate` is NOT set to `true`, but `{extra_output_flag}` is. When " +
+                    //            $"`return_dict_in_generate` is not `true`, `{extra_output_flag}` is ignored.";
+                    //    }
+                    //}
                 }
 
                 // 2.7. Forcing a token while suppressing it. If every forced (bos/eos) token is also suppressed, all logits
@@ -555,6 +612,422 @@ namespace TransformersSharp.generation.configuration_utils
                { "num_beam_groups", 1},
                { "diversity_penalty", 0.0f}
            };
+        }
+
+        public static (GenerationConfig, Dictionary<string, dynamic>) from_dict(Dictionary<string, dynamic> config_dict, Dictionary<string, dynamic> kwargs = null)
+        {
+            var return_unused_kwargs = kwargs.pop("return_unused_kwargs", false);
+
+            // Those arguments may be passed along for our internal telemetry.
+            // We remove them so they don't appear in `return_unused_kwargs`.
+            kwargs.pop("_from_auto", null);
+            kwargs.pop("_from_pipeline", null);
+
+            // The commit hash might have been updated in the `config_dict`, we don't want the kwargs to erase that update.
+            if (kwargs.ContainsKey("_commit_hash") && config_dict.ContainsKey("_commit_hash"))
+            {
+                kwargs["_commit_hash"] = config_dict["_commit_hash"];
+            }
+
+            // The line below allows model-specific config to be loaded as well through kwargs, with safety checks.
+            // See https://github.com/huggingface/transformers/pull/21269
+            var cls = kwargs.get("cls", typeof(GenerationConfig)); ////to do
+
+            var dict = new Dictionary<string, dynamic>();
+
+            dict.update(config_dict);
+            dict.update(kwargs);
+
+            var constructInfo = cls.GetConstructors().FirstOrDefault(item => item.GetParameters().Count() > 0);
+            var callingParameters = new List<object>();
+
+            foreach(var parameter in constructInfo.GetParameters())
+            {
+                if(parameter.Name == "kwargs")
+                {
+                    callingParameters.Add(dict);
+                }
+                else
+                {
+                    callingParameters.Add(parameter.DefaultValue ?? null);
+                }
+            }
+
+            var config = Activator.CreateInstance(cls, callingParameters.ToArray()) as GenerationConfig;
+
+            var unused_kwargs = config.update(kwargs: kwargs);
+
+            LogHelper.LogInfo($"Generate config {config}");
+
+            if (return_unused_kwargs)
+            {
+                return (config, unused_kwargs);
+            }
+            else
+            {
+                return (config, null);
+            }
+        }
+
+        public Dictionary<string, dynamic> update(bool defaults_only = false, bool allow_custom_entries = false, Dictionary<string, dynamic> kwargs = null)
+        {
+            var to_remove = new List<string>();
+
+            foreach (var item in kwargs)
+            {
+                var key = item.Key;
+                var value = item.Value;               
+
+                if (allow_custom_entries && !this.hasattr(key))
+                {
+                    this.setattr(key, value as object);
+
+                    to_remove.Add(key);
+                }
+                else if (this.hasattr(key))
+                {
+                    if (!defaults_only || this.getattr<dynamic>(key) is null)
+                    {
+                        if (key == "watermarking_config" && ObjectHelper.IsDictionary(value))
+                        {
+                            value = WatermarkingConfig.from_dict(value);
+                        }
+
+                        this.setattr(key, value as object);
+                        to_remove.Add(key);
+                    }
+                }
+            }
+
+            // Confirm that the updated instance is still valid. Only attributes *explicitly* updated in this call count
+            // as user-set for warning purposes: defaults inherited from a model's config shouldn't emit warnings.
+            this.validate(user_set_attributes: to_remove.ToHashSet());
+
+            // Remove all the attributes that were updated, without modifying the input dict
+            var unused_kwargs = kwargs.Where(item => !to_remove.Contains(item.Key)).ToDictionary();
+
+            return unused_kwargs;
+        }
+
+        public static async Task<(GenerationConfig, Dictionary<string, dynamic>)> from_pretrained(string pretrained_model_name, string config_file_name = null, string cache_dir = null, bool force_download = false, bool local_files_only = false,
+                                                dynamic token = null, string revision = "main", Dictionary<string, dynamic> kwargs = null)
+        {
+            config_file_name = config_file_name is not null ? config_file_name : UtilsInitor.GENERATION_CONFIG_NAME;
+
+            var proxies = kwargs.pop("proxies", null);
+            var subfolder = kwargs.pop("subfolder", "");
+            var from_pipeline = kwargs.pop("_from_pipeline", null);
+            var from_auto_class = kwargs.pop("_from_auto", false);
+            var commit_hash = kwargs.pop("_commit_hash", null);
+
+            var user_agent = new Dictionary<string, dynamic> { { "file_type", "config" }, { "from_auto_class", from_auto_class } };
+
+            if (from_pipeline is not null)
+            {
+                user_agent["using_pipeline"] = from_pipeline;
+            }
+
+            var config_path = Path.Combine(pretrained_model_name, config_file_name);
+            var is_local = Path.Exists(config_path);
+
+            string resolved_config_file = null;
+            string configuration_file = null;
+
+            if (File.Exists(Path.Combine(subfolder, config_path)))
+            {
+                // Special case when config_path is a local file
+                resolved_config_file = config_path;
+                is_local = true;
+            }
+            else
+            {
+                configuration_file = config_file_name;
+
+                try
+                {
+                    // Load from local folder or from cache or download from model Hub and cache
+                    resolved_config_file = await hub.cached_file(
+                           pretrained_model_name,
+                           configuration_file,
+                           cache_dir: cache_dir,
+                           force_download: force_download,
+                           proxies: proxies,
+                           local_files_only: local_files_only,
+                           token: token,
+                           user_agent: user_agent,
+                           revision: revision,
+                           subfolder: subfolder,
+                           _commit_hash: commit_hash
+                       );
+
+                    commit_hash = hub.extract_commit_hash(resolved_config_file, commit_hash);
+                }
+                catch (Exception ex)
+                {
+                    throw new OSError($"Can't load the configuration of '{pretrained_model_name}'. If you were trying to load it" +
+                        " from 'https://huggingface.co/models', make sure you don't have a local directory with the same" +
+                        $" name. Otherwise, make sure '{pretrained_model_name}' is the correct path to a directory" +
+                        " containing a {configuration_file} file");
+                }
+            }
+
+            Dictionary<string, dynamic> config_dict = null;
+
+            try
+            {
+                // Load config dict               
+                config_dict = _dict_from_json_file(resolved_config_file);
+                config_dict["_commit_hash"] = commit_hash;
+            }
+            catch (Exception)
+            {
+                throw new OSError($"It looks like the config file at '{resolved_config_file}' is not a valid JSON file.");
+            }
+
+            if (is_local)
+            {
+                LogHelper.LogInfo($"loading configuration file {resolved_config_file}");
+            }
+            else
+            {
+                LogHelper.LogInfo($"loading configuration file {configuration_file} from cache at {resolved_config_file}");
+            }
+
+            if (kwargs.get("_from_model_config", false))
+            {
+                return (from_model_config(config_dict), null);
+            }
+            else if (kwargs.get("return_unused_kwargs", false))
+            {
+                kwargs["cls"] = typeof(GenerationConfig);
+
+                var (config, unused_kwargs) = from_dict(config_dict, kwargs);
+                config._original_object_hash = config.GetHashCode();  // Hash to detect whether the instance was modified
+
+                return (config, unused_kwargs);
+            }
+            else
+            {
+                kwargs["cls"] = typeof(GenerationConfig);
+
+                var (config, _) = from_dict(config_dict, kwargs);
+                config._original_object_hash = config.GetHashCode();  // Hash to detect whether the instance was modified
+
+                return (config, null);
+            }
+
+            return (null, null);
+        }
+
+        public static GenerationConfig from_model_config(dynamic model_config)
+        {
+            Dictionary<string, dynamic> config_dict = !ObjectHelper.IsDictionary(model_config) ?
+               JsonHelper.ConvertNestedJson(JsonConvert.DeserializeObject<Dictionary<string, dynamic>>(JsonConvert.SerializeObject(model_config))) : model_config;
+            config_dict.pop("_from_model_config", null);
+
+            // Removes all `null` from the model config dict -- this lets the generation config defaults to take hold
+            config_dict = config_dict.Where(item => item.Value is not null).ToDictionary();
+            GenerationConfig generation_config = from_dict(config_dict, kwargs: new Dictionary<string, dynamic>() { { "return_unused_kwargs", false }, { "_from_model_config", true } }).Item1;
+
+            // Special case: some models have generation attributes set in the decoder. Use them if still unset in the
+            // generation config (which in turn is defined from the outer attributes of model config).
+            if (ObjectHelper.IsDictionary(model_config))
+            {
+                string[] decoder_possible_text_config_names = ["decoder", "generator", "text_config"];
+
+                foreach (var text_config_name in decoder_possible_text_config_names)
+                {
+                    var text_config = model_config.get(text_config_name, null);
+
+                    if (text_config is not null)
+                    {
+                        model_config = text_config;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                model_config = model_config.get_text_config(decoder: true);
+                model_config = model_config.to_dict();
+            }
+
+            var default_generation_config = new GenerationConfig();
+
+            foreach (var attr in JsonConvert.DeserializeObject<Dictionary<string, dynamic>>(JsonConvert.SerializeObject(generation_config)))
+            {
+                var is_unset = generation_config.getattr<dynamic>(attr.Key) == default_generation_config.getattr<dynamic>(attr.Key);
+
+                if ((model_config as Dictionary<string, dynamic>).ContainsKey(attr.Key) && is_unset)
+                {
+                    generation_config.setattr(attr.Key, model_config[attr.Key] as object);
+                }
+            }
+
+            // If any `output_...` flag is set to `True`, we ensure `return_dict_in_generate` is set to `True`.
+            if (generation_config.return_dict_in_generate != true)
+            {
+                if (generation_config.extra_output_flags.Any(extra_output_flag => generation_config.getattr<bool>(extra_output_flag, false)))
+                {
+                    generation_config.return_dict_in_generate = true;
+                }
+            }
+
+            // Hash to detect whether the instance was modified
+            generation_config._original_object_hash = generation_config.GetHashCode();
+
+            return generation_config;
+        }
+
+        private static Dictionary<string, dynamic> _dict_from_json_file(string json_file)
+        {
+            return FileHelper.ReadFileAsJson(json_file);
+        }
+
+        /// <summary>
+        /// Defaults to be applied when unset by the model OR by the user, such that `model.generate()` works with minimal
+        /// parameterization.
+        /// 
+        /// Pretrained checkpoints should set these as appropriate in their `generation_config.json`, to establish
+        /// a better default baseline. Be mindful that tests will often use these values.
+        /// </summary>
+        /// <returns></returns>
+        internal static Dictionary<string, dynamic> _get_default_generation_params()
+        {
+            return new Dictionary<string, dynamic>()
+            {
+                {"max_length", 20},
+                {"min_length", 0},
+                {"do_sample", false},
+                {"use_cache", true},
+                {"early_stopping", false},
+                {"num_beams", 1},
+                {"temperature", 1.0f},
+                {"top_k", 50},
+                {"top_p", 1.0f},
+                {"typical_p", 1.0f},
+                {"repetition_penalty", 1.0f},
+                {"length_penalty", 1.0f},
+                {"no_repeat_ngram_size", 0},
+                {"encoder_no_repeat_ngram_size", 0},
+                {"bad_words_ids", null},
+                {"num_return_sequences", 1},
+                {"output_scores", false},
+                {"return_dict_in_generate", false},
+                {"forced_bos_token_id", null},
+                {"forced_eos_token_id", null},
+                {"remove_invalid_values", false},
+                {"exponential_decay_length_penalty", null},
+                {"suppress_tokens", null},
+                {"begin_suppress_tokens", null},
+                {"epsilon_cutoff", 0.0f},
+                {"eta_cutoff", 0.0f},
+                {"encoder_repetition_penalty", 1.0f},
+                {"num_assistant_tokens", 20},
+                {"num_assistant_tokens_schedule", "constant"},
+                {"assistant_confidence_threshold", 0.4f},
+                {"assistant_lookbehind", 10},
+                {"target_lookbehind", 10},
+                // Deprecated arguments (moved to the Hub). TODO joao}, manuel, remove in v4.62.0
+                {"num_beam_groups", 1},
+                {"diversity_penalty", 0.0f}
+            };
+        }
+
+        /// <summary>
+        /// Serializes this instance to a Python dictionary.
+        /// </summary>
+        /// <returns></returns>
+        public Dictionary<string, dynamic> to_dict()
+        {
+            var dict = JsonConvert.DeserializeObject<Dictionary<string, dynamic>>(JsonConvert.SerializeObject(this));
+
+            return JsonHelper.ConvertNestedJson(dict);
+        }
+
+        public string get_generation_mode(PreTrainedModel assistant_model = null)
+        {
+            // TODO joao: find out a way of not depending on external fields (e.g. `assistant_model`), then make this a
+            // property and part of the `__repr__`
+
+            string generation_mode = null;
+
+            if (this.constraints is not null || this.force_words_ids is not null)
+            {
+                generation_mode = GenerationMode.CONSTRAINED_BEAM_SEARCH;
+            }
+            else if (this.num_beams is null || this.num_beams == 1)
+            {
+                if (this.do_sample is not true)
+                {
+                    if (this.top_k is not null
+                        && this.top_k > 1
+                        && this.penalty_alpha is not null
+                        && this.penalty_alpha > 0)
+                    {
+                        generation_mode = GenerationMode.CONTRASTIVE_SEARCH;
+                    }
+                    else
+                    {
+                        generation_mode = GenerationMode.GREEDY_SEARCH;
+                    }
+                }
+                else
+                {
+                    generation_mode = GenerationMode.SAMPLE;
+                }
+            }
+            else
+            {
+                if (this.num_beam_groups is not null && this.num_beam_groups > 1)
+                {
+                    generation_mode = GenerationMode.GROUP_BEAM_SEARCH;
+                }
+                else if (this.do_sample is true)
+                {
+                    generation_mode = GenerationMode.BEAM_SAMPLE;
+                }
+                else
+                {
+                    generation_mode = GenerationMode.BEAM_SEARCH;
+                }
+            }
+
+            // Assisted generation may extend some generation modes
+            if (assistant_model is not null
+                || this.use_mtp == true
+                || this.prompt_lookup_num_tokens is not null
+                || this.assistant_early_exit is not null)
+            {
+                if (ArrayHelper.GetArray("greedy_search", "sample").Contains(generation_mode))
+                {
+                    generation_mode = GenerationMode.ASSISTED_GENERATION;
+                }
+                else
+                {
+                    LogHelper.LogWarnning("You've set `assistant_model` or `use_mtp`, which triggers assisted generate. Currently, assisted generate " +
+                                         "is only supported with Greedy Search and Sample. However, the base decoding mode (based on " +
+                                         $"current flags) is {generation_mode} -- some of the set flags will be ignored.");
+                }
+            }
+
+            // DoLa generation may extend some generation modes
+            // TODO joao, manuel: remove this in v4.62.0
+            if (this.dola_layers is not null)
+            {
+                if (ArrayHelper.GetArray("greedy_search", "sample").Contains(generation_mode))
+                {
+                    generation_mode = GenerationMode.DOLA_GENERATION;
+                }
+                else
+                {
+                    LogHelper.LogWarnning("You've set `dola_layers`, which triggers DoLa generate. Currently, DoLa generate " +
+                                          "is only supported with Greedy Search and Sample.  However, the base decoding mode (based on " +
+                                          $"current flags) is {generation_mode} -- some of the set flags will be ignored.");
+                }
+            }
+
+            return generation_mode;
         }
     }
 }

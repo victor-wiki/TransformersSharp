@@ -14,8 +14,10 @@ namespace TransformersSharp.models.auto
     /// </summary>
     public class AutoTokenizer
     {
-        public static async Task<PreTrainedTokenizerBase> from_pretrained(string pretrained_model_name_or_path, List<dynamic> inputs, Dictionary<string, dynamic> kwargs)
+        public static async Task<PreTrainedTokenizerBase> from_pretrained(string pretrained_model_name_or_path, List<dynamic> inputs = null, Dictionary<string, dynamic> kwargs = null)
         {
+            kwargs ??= new Dictionary<string, dynamic>();
+
             PreTrainedConfig config = kwargs.pop("config", null);
             kwargs["_from_auto"] = true;
 
@@ -118,11 +120,11 @@ namespace TransformersSharp.models.auto
 
             if (tokenizer_auto_map is null && _hub_class is not null && config_model_type is not null
             && config_model_type != "" && tokenization_auto.TOKENIZER_MAPPING_NAMES.GetValueOrDefault(config_model_type) is not null
-            && (tokenization_auto.TOKENIZER_MAPPING_NAMES.GetValueOrDefault(config_model_type).RemoveSuffix("Fast")) != (_hub_class.RemoveSuffix("Fast")))
+            && ((tokenization_auto.TOKENIZER_MAPPING_NAMES.GetValueOrDefault(config_model_type) as string??"").RemoveSuffix("Fast")) != (_hub_class.RemoveSuffix("Fast")))
             {
-                var registered_class_name = tokenization_auto.TOKENIZER_MAPPING_NAMES.GetValueOrDefault(config_model_type).RemoveSuffix("Fast");
+                var registered_class_name = (tokenization_auto.TOKENIZER_MAPPING_NAMES.GetValueOrDefault(config_model_type) as string??"").RemoveSuffix("Fast");
 
-                if (!(ArrayHelper.GetArray("TokenizersBackend", "PythonBackend", "PreTrainedTokenizerFast", "MistralCommonBackend").Contains(registered_class_name)))
+                if (!(ArrayHelper.GetArray("TokenizersBackend", "PythonBackend", "PreTrainedTokenizerFast", "MistralCommonBackend").Contains(registered_class_name as string)))
                 {
                     // If the hub class is known incorrect for this model type, use the registered class; otherwise trust the hub.
                     var class_name = tokenization_auto.MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS.Contains(config_model_type) || tokenization_auto.MODELS_WITH_INCORRECT_HUB_TOKENIZER_CLASS.Contains(config_model_name) ?
@@ -206,7 +208,7 @@ namespace TransformersSharp.models.auto
                 trust_remote_code = dynamic_module_utils.resolve_trust_remote_code(trust_remote_code, pretrained_model_name_or_path, has_local_code, has_remote_code, upstream_repo);
             }
 
-            if (has_remote_code && trust_remote_code && !explicit_local_code)
+            if (has_remote_code && trust_remote_code is not null && !explicit_local_code)
             {
                 // BC v5: register *Fast aliases before remote code loads.
                 if (tokenizer_config_class is not null)
@@ -333,7 +335,7 @@ namespace TransformersSharp.models.auto
 
         private static PreTrainedTokenizerBase get_toknizer(Type type, Dictionary<string,dynamic> kwargs = null)
         {
-            return PreTrainedTokenizerBase.get_toknizer(type, kwargs);
+            return PreTrainedTokenizerBase.get_toknizer(type, kwargs, false);
         }
     }
 }

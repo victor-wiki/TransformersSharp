@@ -23,7 +23,7 @@ namespace TransformersSharp.Extension
                 {
                     var result = ObjectHelper.GetPropertyValue(obj, name, defaultValue);
 
-                    return (T)result;
+                    return result is not null? (T)result: default(T);
                 }
                 else if (ObjectHelper.HasField(obj, name))
                 {

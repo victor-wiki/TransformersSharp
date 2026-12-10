@@ -4,6 +4,8 @@ using Newtonsoft.Json;
 using NumSharp;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using TorchSharp;
 using TorchSharp.Modules;
@@ -13,10 +15,13 @@ using TransformersSharp.core_model_loading;
 using TransformersSharp.distributed;
 using TransformersSharp.Extension;
 using TransformersSharp.generation.configuration_utils;
+using TransformersSharp.generation.utils;
 using TransformersSharp.integrations;
 using TransformersSharp.Model;
+using TransformersSharp.models.whisper;
 using TransformersSharp.quantizers;
 using TransformersSharp.torch_utils;
+using TransformersSharp.typing;
 using TransformersSharp.utils;
 using static TorchSharp.torch;
 using AttributeError = PyException.common.AttributeError;
@@ -32,7 +37,7 @@ namespace TransformersSharp.modeling_utils
     /// downloading and saving models as well as a few methods common to all models to:
     /// - resize the input embeddings
     /// </summary>
-    public class PreTrainedModel : nn.Module//,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
+    public class PreTrainedModel : nn.Module //,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
     {
         #region Fields & Properites
         private Dictionary<string, dynamic> kwargs = null;
@@ -43,7 +48,7 @@ namespace TransformersSharp.modeling_utils
         private HashSet<string> _skip_keys_device_placement = null;
         private HashSet<string> _keep_in_fp32_modules = null;
         private HashSet<string> _keep_in_fp32_modules_strict = null;
-        private Dictionary<string, string> _tied_weights_keys = null;
+        protected virtual Dictionary<string, string> _tied_weights_keys { get; set; }
         private HashSet<string> _keys_to_ignore_on_load_missing = null;
         private HashSet<string> _keys_to_ignore_on_load_unexpected = null;
         private HashSet<string> _keys_to_ignore_on_save = null;
@@ -52,24 +57,26 @@ namespace TransformersSharp.modeling_utils
         private bool _supports_context_parallel = true;
         private bool _can_compile_fullgraph = false;
         private bool _supports_attention_backend = false;
+        private CompileConfig _last_compile_config = null;
+
         protected virtual bool _supports_sdpa { get; set; }
         protected virtual bool _supports_flash_attn { get; set; }
         protected virtual bool _supports_flex_attn { get; set; }
         protected virtual Dictionary<string, dynamic> _can_record_outputs { get; } = null;
+        internal virtual HashSet<string> _no_split_modules { get; set; }
 
-        public PreTrainedConfig config { get; set; }
+        public virtual PreTrainedConfig config { get; set; }
         public dynamic kernel_config { get; set; }
         public string name_or_path { get; set; }
         public virtual Type config_class { get; set; }
         public GenerationConfig generation_config_class { get; set; }
-        public string base_model_prefix { get; set; }
+        public virtual string base_model_prefix { get; set; }
         public List<string> model_tags { get; set; }
-        public string main_input_name { get; set; } = "input_ids";
-        public dynamic input_modalities { get; set; } = "text";
-        public bool supports_gradient_checkpointing { get; set; }
+        public virtual string main_input_name { get; set; } = "input_ids";
+        public virtual dynamic input_modalities { get; set; } = "text";
+        public virtual bool supports_gradient_checkpointing { get; set; }
         public Dictionary<string, string> all_tied_weights_keys { get; set; }
         public List<WeightTransform> weight_conversions { get; set; }
-        public HashSet<string> no_split_modules { get; set; }
         public dynamic pp_stage { get; set; }
         public HfQuantizer hf_quantizer { get; set; }
         public string quantization_method { get; set; }
@@ -93,9 +100,25 @@ namespace TransformersSharp.modeling_utils
         public torch.ScalarType? dtype => this.parameters().FirstOrDefault(item => item.is_floating_point())?.dtype;
 
         public Func<nn.Module, Action<nn.Module, bool>, bool, nn.Module> smart_apply = null;
+        public Dictionary<string, dynamic> hf_device_map { get; set; }
+        public GenerationConfig generation_config { get; set; }
+        public virtual GenerationMixin generationMixin { get; set; }
+
+        /// <summary>
+        /// `torch.nn.Module`: The main body of the model.
+        /// </summary>
+        public dynamic base_model
+        {
+            get
+            {
+                return this.getattr<dynamic>(this.base_model_prefix, this);
+            }
+        }
         #endregion
 
-        public PreTrainedModel() : base(nameof(PreTrainedModel)) { }
+        public PreTrainedModel() : base(nameof(PreTrainedModel))
+        {
+        }
 
         public PreTrainedModel(PreTrainedConfig config, List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null) : base(nameof(PreTrainedModel))
         {
@@ -122,10 +145,18 @@ namespace TransformersSharp.modeling_utils
             // setting it recursively)
             this.config.experts_implementation_internal = this._check_and_adjust_experts_implementation(this.config.experts_implementation);
 
-            //if (this.can_generate()) ////to do
-            //{
-
-            //}
+            if (this.can_generate())
+            {
+                // `from_model_config` is a legacy behavior -- we shouldn't set generation flags in the model config
+                try
+                {
+                    this.generation_config = GenerationConfig.from_model_config(config); ////????
+                }
+                catch (Exception ex)
+                {
+                    this.generation_config = new GenerationConfig();
+                }
+            }
         }
 
         public virtual void registerComponents()
@@ -147,7 +178,7 @@ namespace TransformersSharp.modeling_utils
             this._keep_in_fp32_modules_strict ??= new HashSet<string>();
 
             // Current submodel must register its `_no_split_modules`/`_skip_keys_device_placement` as well for device_map
-            this.no_split_modules ??= new HashSet<string>();
+            this._no_split_modules ??= new HashSet<string>();
             this._skip_keys_device_placement ??= new HashSet<string>();
 
             // Current submodel must register the `_keys_to_ignore_on_load_unexpected/missing`
@@ -157,8 +188,70 @@ namespace TransformersSharp.modeling_utils
 
             // Iterate over children only: as the final model is created, this is enough to gather the properties from all submodels.
             // This works because the way the `__init__` and `post_init` are called on all submodules is depth-first in the graph
+            foreach (var (name, module) in this.named_modules())
+            {
+                // Always attach the keys of the children (if the children's config says to NOT tie, then it's empty)
+                var tied_keys = module.getattr<Dictionary<string, string>>("all_tied_weights_keys", null);
 
-            ////to do
+                if (tied_keys.HasValue())
+                {
+                    this.all_tied_weights_keys.update(tied_keys.ToDictionary(item => $"{name}.{item.Key}", item => $"{name}.{item.Value}"));
+                }
+
+                // Record keep_in_fp_32 modules from the children as well
+                var keep_fp32 = module.getattr<HashSet<string>>("_keep_in_fp32_modules", null);
+
+                if (keep_fp32.HasValue())
+                {
+                    this._keep_in_fp32_modules.update(keep_fp32);
+                }
+
+                var keep_fp32_strict = module.getattr<HashSet<string>>("_keep_in_fp32_modules_strict", null);
+
+                if (keep_fp32_strict.HasValue())
+                {
+                    this._keep_in_fp32_modules_strict.update(keep_fp32_strict);
+                }
+
+                // Record `_no_split_modules`/`_skip_keys_device_placement` from the children
+                var no_split = module.getattr<HashSet<string>>("_no_split_modules", null);
+
+                if (no_split.HasValue())
+                {
+                    this._no_split_modules.update(no_split);
+                }
+
+                var skip_keys = module.getattr<HashSet<string>>("_skip_keys_device_placement", null);
+
+                if (skip_keys.HasValue())
+                {
+                    this._skip_keys_device_placement.update(skip_keys);
+                }
+
+                // Record `_keys_to_ignore_on_load_unexpected/missing` from the children - note that we do not add the name (prefix)
+                // of the current module to the child's key, as this is matched by regex anyway and adding prefix could break the regex
+                var ignore_unexpected = module.getattr<HashSet<string>>("_keys_to_ignore_on_load_unexpected", null);
+
+                if (ignore_unexpected.HasValue())
+                {
+                    this._keys_to_ignore_on_load_unexpected.update(ignore_unexpected);
+                }
+
+                var ignore_missing = module.getattr<HashSet<string>>("_keys_to_ignore_on_load_missing", null);
+
+                if (ignore_missing.HasValue())
+                {
+                    this._keys_to_ignore_on_load_missing.update(ignore_missing);
+                }
+
+                // This one is matched exactly, not by regex, so we need to add the prefix
+                var ignore_save = module.getattr<HashSet<string>>("_keys_to_ignore_on_save", null);
+
+                if (ignore_missing.HasValue())
+                {
+                    this._keys_to_ignore_on_save.update(ignore_save.Select(k => $"{name}.{k}").ToHashSet());
+                }
+            }
 
             // Maybe initialize the weights and tie the keys
 
@@ -210,7 +303,7 @@ namespace TransformersSharp.modeling_utils
             var state_dict = kwargs.pop("state_dict", null);
             var proxies = kwargs.pop("proxies", null);
             var output_loading_info = kwargs.pop("output_loading_info", false);
-            var from_pipeline = kwargs.pop("_from_pipeline", null);
+            var from_pipeline = generic.isTrueValue(kwargs.pop("_from_pipeline", null));
             var from_auto_class = kwargs.pop("_from_auto", false);
             var dtype = kwargs.pop("dtype", null);
             var torch_dtype = kwargs.pop("torch_dtype", null);  // kept for BC
@@ -342,7 +435,37 @@ namespace TransformersSharp.modeling_utils
 
             Dictionary<string, dynamic> model_kwargs = null;
 
-            PreTrainedModel clsInstance = Activator.CreateInstance(cls) as PreTrainedModel;
+            var constructors = cls.GetConstructors();
+
+            ConstructorInfo constructorInfo = constructors.FirstOrDefault(item => item.GetParameters().Count() > 0);
+
+            if (constructorInfo is null)
+            {
+                constructorInfo = constructors.FirstOrDefault();
+            }
+
+            var parameters = constructorInfo.GetParameters();
+            var callingParameters = new List<object>();
+
+            foreach (var parameter in parameters)
+            {
+                string name = parameter.Name;
+
+                if (name == "config" && !kwargs.ContainsKey("config"))
+                {
+                    callingParameters.Add(config);
+                }
+                else if (kwargs.ContainsKey(name))
+                {
+                    callingParameters.Add(kwargs[name]);
+                }
+                else
+                {
+                    callingParameters.Add(parameter.DefaultValue ?? null);
+                }
+            }
+
+            PreTrainedModel clsInstance = Activator.CreateInstance(cls, callingParameters.ToArray()) as PreTrainedModel;
 
             // Load config if we don't provide a configuration
             if (!(config is PreTrainedConfig))
@@ -394,7 +517,7 @@ namespace TransformersSharp.modeling_utils
             {
                 config = ObjectHelper.Clone(config);
                 model_kwargs = kwargs;
-                commit_hash = config.getattr("_commit_hash", commit_hash);
+                commit_hash = (config as PreTrainedConfig).getattr("_commit_hash", commit_hash);
             }
 
             if (distributed_config is not null)
@@ -430,14 +553,14 @@ namespace TransformersSharp.modeling_utils
             }
 
             var checkpoints = await utils.modeling_utils.get_resolved_checkpoint_files(
-                        pretrained_model_name_or_path : pretrained_model_name_or_path,
+                        pretrained_model_name_or_path: pretrained_model_name_or_path,
                         variant: variant,
                         gguf_file: gguf_file,
                         use_safetensors: use_safetensors,
                         download_kwargs: download_kwargs_with_commit,
                         user_agent: user_agent,
                         is_remote_code: clsInstance.is_remote_code(),
-                        config: config as PreTrainedConfig                        
+                        config: config as PreTrainedConfig
                 );
 
             List<string> checkpoint_files = checkpoints.Item1;
@@ -562,9 +685,26 @@ namespace TransformersSharp.modeling_utils
 
             // If it is a model with generation capabilities, attempt to load generation files (generation config,
             // custom generate function)
-            if (model.can_generate(cls) && model.hasattr("adjust_generation_fn") && gguf_file is not null)
+            if (model.can_generate(cls) && gguf_file is null)
             {
-                ////to do
+                GenerativePreTrainedModel gmodel = new GenerativePreTrainedModel() { model = model, generation_config = model.generation_config };
+
+                await model.generationMixin.adjust_generation_fn(
+                    gmodel,
+                    generation_config,
+                    from_auto_class,
+                    from_pipeline,
+                    pretrained_model_name_or_path,
+                    cache_dir: download_kwargs.get<string>("cache_dir"),
+                    force_download: download_kwargs.get<bool>("force_download"),
+                    proxies: download_kwargs.get<dynamic>("proxies"),
+                    local_files_only: download_kwargs.get<bool>("local_files_only"),
+                    token: download_kwargs.get<dynamic>("token"),
+                    revision: download_kwargs.get<string>("revision"),
+                    subfolder: download_kwargs.get<string>("subfolder"),
+                    trust_remote_code: trust_remote_code,
+                    kwargs: kwargs
+                );
             }
 
             // If the device_map has more than 1 device or disk offloading: dispatch model with hooks
@@ -686,53 +826,53 @@ namespace TransformersSharp.modeling_utils
                 {
                     merged_state_dict = state_dict;
                 }
-                else if (checkpoint_files is not null && checkpoint_files[0].EndsWith(".safetensors") && state_dict is null)
-                {
-                    merged_state_dict = new Dictionary<string, Tensor>();
+                //else if (checkpoint_files is not null && checkpoint_files[0].EndsWith(".safetensors") && state_dict is null)
+                //{
+                //    merged_state_dict = new Dictionary<string, Tensor>();
 
-                    foreach (var file in checkpoint_files)
-                    {
-                        if (load_config.disable_mmap == true && utils.modeling_utils.is_on_hf_mount(file))
-                        {
-                            merged_state_dict.update(utils.modeling_utils.safe_load_bytes(File.ReadAllBytes(file)));
+                //    foreach (var file in checkpoint_files)
+                //    {
+                //        if (load_config.disable_mmap == true && utils.modeling_utils.is_on_hf_mount(file))
+                //        {
+                //            merged_state_dict.update(utils.modeling_utils.safe_load_bytes(File.ReadAllBytes(file)));
 
-                            continue;
-                        }
+                //            continue;
+                //        }
 
-                        var is_mps = load_config.device_map is not null && load_config.device_map.Values.Any(d => (d is torch.Device) ? (d as torch.Device).type.ToString().ToLower() : d.ToString() == "mps");
+                //        var is_mps = load_config.device_map is not null && load_config.device_map.Values.Any(d => (d is torch.Device) ? (d as torch.Device).type.ToString().ToLower() : d.ToString() == "mps");
 
-                        // Use pread on MPS (mmap incompatible) and Windows (mmap reserves
-                        // copy-on-write commit charge for the entire file, exhausting memory
-                        // for large multi-shard checkpoints).
-                        string backend = null;
-                        string device = null;
+                //        // Use pread on MPS (mmap incompatible) and Windows (mmap reserves
+                //        // copy-on-write commit charge for the entire file, exhausting memory
+                //        // for large multi-shard checkpoints).
+                //        string backend = null;
+                //        string device = null;
 
-                        if (is_mps)
-                        {
-                            backend = "pread";
-                            device = "mps";
-                        }
-                        else if (FileHelper.IsNT())
-                        {
-                            backend = "pread";
-                            device = "cpu";
-                        }
-                        else
-                        {
-                            backend = "mmap";
-                            device = "cpu";
-                        }
+                //        if (is_mps)
+                //        {
+                //            backend = "pread";
+                //            device = "mps";
+                //        }
+                //        else if (FileHelper.IsNT())
+                //        {
+                //            backend = "pread";
+                //            device = "cpu";
+                //        }
+                //        else
+                //        {
+                //            backend = "mmap";
+                //            device = "cpu";
+                //        }
 
-                        Dictionary<string, dynamic> file_pointer = new Dictionary<string, dynamic>();// safe_open(file, framework : "pt", device : device, backend : backend); ////to do
+                //        Dictionary<string, dynamic> file_pointer = new Dictionary<string, dynamic>();// safe_open(file, framework : "pt", device : device, backend : backend); ////to do
 
-                        all_pointer.Add(file_pointer);
+                //        all_pointer.Add(file_pointer);
 
-                        foreach (var k in file_pointer.Keys)
-                        {
-                            merged_state_dict[k] = null; //  file_pointer.get_slice(k); // don't materialize yet
-                        }
-                    }
-                }
+                //        foreach (var k in file_pointer.Keys)
+                //        {
+                //            merged_state_dict[k] = null; //  file_pointer.get_slice(k); // don't materialize yet
+                //        }
+                //    }
+                //}
                 // Checkpoints are .bin
                 else if (checkpoint_files is not null)
                 {
@@ -745,10 +885,10 @@ namespace TransformersSharp.modeling_utils
                 }
                 else
                 {
-                    if(config.LocalModelDatFilePath is null || !File.Exists(config.LocalModelDatFilePath))
+                    if (config.LocalModelDatFilePath is null || !File.Exists(config.LocalModelDatFilePath))
                     {
                         throw new ValueError("Neither a state dict nor checkpoint files were found.");
-                    }                    
+                    }
                 }
 
                 (loading_info, disk_offload_index) = await CoreModelLoading.convert_and_load_state_dict_in_model(
@@ -953,7 +1093,25 @@ namespace TransformersSharp.modeling_utils
             }
             else
             {
-                main_dtype = (dtype is string && (dtype as string) == "auto")? torch.ScalarType.Float32:  dtype;
+                ScalarType dt = torch.ScalarType.Float32;
+
+                if (dtype is string str)
+                {
+                    if (str != "auto" && Enum.TryParse(typeof(torch.ScalarType), str, out var t))
+                    {
+                        dt = (torch.ScalarType)t;
+                    }
+                }
+                else if (dtype is long or int)
+                {
+                    dt = (ScalarType)dtype;
+                }
+                else if (dtype is ScalarType)
+                {
+                    dt = dtype;
+                }
+
+                main_dtype = dt;
             }
 
             if (hf_quantizer is not null)
@@ -1398,7 +1556,7 @@ namespace TransformersSharp.modeling_utils
                 bool remove_from_missing = false;
 
                 // This is `from_pretrained` -> let's check symmetrically in case the source key is not present
-                if (missing_keys is not null)
+                if (missing_keys.HasValue())
                 {
                     remove_from_missing = true;
                     var source_is_there = !missing_keys.Contains(source_param_name);
@@ -1530,13 +1688,13 @@ namespace TransformersSharp.modeling_utils
 
         private void _adjust_bias(dynamic output_embeddings, dynamic input_embeddings)
         {
-            if (output_embeddings.getattr<bool?>("bias", null) is not null && output_embeddings.hasattr("weight"))
+            if ((output_embeddings as object).getattr<Parameter?>("bias", null) is not null && (output_embeddings as object).hasattr("weight"))
             {
                 var weight_shape = output_embeddings.weight.shape;
                 output_embeddings.bias.data = nn.functional.pad(output_embeddings.bias.data, new long[] { 0, weight_shape[0] - output_embeddings.bias.shape[0] }, PaddingModes.Constant, 0);
             }
 
-            if (output_embeddings.hasattr("out_features") && input_embeddings.hasattr("num_embeddings"))
+            if ((output_embeddings as object).hasattr("out_features") && (input_embeddings as object).hasattr("num_embeddings"))
             {
                 output_embeddings.out_features = input_embeddings.num_embeddings;
             }
@@ -1911,7 +2069,7 @@ namespace TransformersSharp.modeling_utils
             }
             finally
             {
-                if(model?.config?.ShowStateDictReport == true)
+                if (model?.config?.ShowStateDictReport == true)
                 {
                     loading_report.log_state_dict_report(
                            model: model,
@@ -2246,7 +2404,7 @@ namespace TransformersSharp.modeling_utils
         /// <returns></returns>
         public bool can_generate(Type cls)
         {
-            return false; ////to do
+            return true; ////to do
         }
 
         public override void eval()
@@ -2264,6 +2422,169 @@ namespace TransformersSharp.modeling_utils
             {
                 this.use_kernels = true;
             }
+        }
+
+        /// <summary>
+        /// Returns whether this model can generate sequences with `.generate()`, from the `GenerationMixin`
+        /// or one with a similar interface.
+        /// </summary>
+        /// <returns></returns>
+        public bool can_generate()
+        {
+            // Directly inherits `GenerationMixin` (or a class ending in the same substring) -> can generate
+            var parentTypes = TypeHelper.GetAllParentTypes(this.GetType());
+            var parentTypeNames = parentTypes.Select(item => item.Name);
+            var hasGenerationMixin = ObjectHelper.GetProperties(this).Any(item => item.PropertyType == typeof(GenerationMixin)
+                 || item.PropertyType.IsSubclassOf(typeof(GenerationMixin)));
+
+            if (parentTypeNames.Contains("GenerationMixin") || hasGenerationMixin)
+            {
+                return true;
+            }
+
+            // The class inherits from a class that can generate (recursive check) -> can generate
+            foreach (var @base in parentTypes)
+            {
+                if (@base.hasattr("can_generate"))
+                {
+                    continue;
+                }
+
+                if (!@base.Name.Contains("PreTrainedModel"))
+                {
+                    var intstance = @base.GetConstructors().FirstOrDefault(item => item.GetParameters().Count() == 0) != null ? Activator.CreateInstance(@base) : null;
+
+                    if (intstance is not null && (intstance as PreTrainedModel)?.can_generate() == true)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            // Detects whether `prepare_inputs_for_generation` has been overwritten in the model. Prior to v4.45, this
+            // was how we detected whether a model could generate.
+            if (this.hasattr("prepare_inputs_for_generation"))
+            {
+                LogHelper.LogWarnning(
+                   $"{this.GetName()} has generative capabilities, as `prepare_inputs_for_generation` is explicitly " +
+                   "defined. However, it doesn't directly inherit from `GenerationMixin`. From 👉v4.50👈 onwards, " +
+                   "`PreTrainedModel` will NOT inherit from `GenerationMixin`, and this model will lose the ability " +
+                   "to call `generate` and other related functions." +
+                   "\n  - If you're using `trust_remote_code=True`, you can get rid of this warning by loading the " +
+                   "model with an auto class. See https://huggingface.co/docs/transformers/en/model_doc/auto#auto-classes" +
+                   "\n  - If you are the owner of the model architecture code, please modify your model class such that " +
+                   "it inherits from `GenerationMixin` (after `PreTrainedModel`, otherwise you'll get an exception)." +
+                   "\n  - If you are not the owner of the model architecture class, please contact the model code owner " +
+                   "to update it."
+               );
+            }
+
+            // Otherwise, can't generate
+            return false;
+        }
+
+        /// <summary>
+        /// Return a `torch.compile`'d version of `this.__call__`. This is useful to dynamically choose between
+        /// non-compiled/compiled `forward` during inference, especially to switch between prefill (where we don't
+        /// want to use compiled version to avoid recomputing the graph with new shapes) and iterative decoding
+        /// (where we want the speed-ups of compiled version with static shapes).
+        /// </summary>
+        /// <param name="compile_config"></param>
+        /// <returns></returns>
+        public Delegate get_compiled_call(CompileConfig compile_config)
+        {
+            // Only reset it if not present or different from previous config
+            if (this.config.model_type.Contains("llama4")) // TODO try to enable for FULL COMPILE HYBRID CACHE SUPPORT
+            {
+                var methodInfo = MethodHelper.GetMethod(this.GetType(), "call");
+
+                if (methodInfo is not null)
+                {
+                    return MethodHelper.ConvertToDelegate(methodInfo, this);
+                }
+            }
+
+            compile_config = compile_config ?? this._default_compile_config();
+            CompileConfig default_config = this.generation_config.getattr<dynamic>("compile_config", null) ?? this._default_compile_config();
+
+            var _compiled_call_fn = MethodHelper.GetMethod(this.GetType(), "_compiled_call");
+
+            if (_compiled_call_fn is null || this.getattr<CompileConfig>("_last_compile_config", default_config) != compile_config)
+            {
+                this._last_compile_config = compile_config;
+                //this._compiled_call = torch.compile(this.__call__, **compile_config.to_dict()); ////to do
+            }
+
+            return null; // this._compiled_call; ////to do
+        }
+
+        /// <summary>
+        /// Build the default `CompileConfig` for `get_compiled_call
+        /// </summary>
+        /// <returns></returns>
+        private CompileConfig _default_compile_config()
+        {
+            if (this.device.type.ToString() == "tpu")
+            {
+                return new CompileConfig() { backend = "tpu", dynamic = false, mode = "default" };
+            }
+
+            return new CompileConfig();
+        }
+
+        /// <summary>
+        /// Best-effort lookup of the *encoder* module. If provided with `modality` argument,
+        /// it looks for a modality-specific encoder in multimodal models(e.g. "image_encoder")
+        /// By default the function returns model's text encoder if any, and otherwise returns `this`.
+
+        /// Possible `modality` values are "image", "video" and "audio".
+        /// </summary>
+        /// <param name="modality"></param>
+        /// <returns></returns>
+        public dynamic get_encoder(string modality = null)
+        {
+            string[] possible_module_names = null;
+
+            // NOTE: new models need to use existing names for layers if possible, so this list doesn't grow infinitely
+            if (ArrayHelper.GetArray("image", "video").Contains(modality))
+            {
+                possible_module_names = ["vision_tower", "visual", "vision_model", "vision_encoder", "image_tower"];
+            }
+            else if (modality == "audio")
+            {
+                possible_module_names = ["audio_tower", "audio_encoder", "speech_encoder"];
+            }
+            else if (modality is null)
+            {
+                possible_module_names = ["text_encoder", "encoder"];
+            }
+            else
+            {
+                throw new ValueError($@"Unnrecognized modality, has to be ""image"", ""video"" or ""audio"" but found {modality}");
+            }
+
+            foreach (var name in possible_module_names)
+            {
+                if (this.hasattr(name))
+                {
+                    return this.getattr<dynamic>(name);
+                }
+            }
+
+            if (this.base_model != this && (this.base_model as object).hasattr("get_encoder"))
+            {
+                var base_encoder = this.base_model.get_encoder(modality: modality);
+
+                // Base model will always have attr `get_encoder` if inherited from `PreTrainedModel`
+                // But it doesn't mean that the model has an encoder module, and we need to return `this`
+                if (base_encoder != this.base_model)
+                {
+                    return base_encoder;
+                }
+            }
+
+            // If this is a base transformer model (no encoder/model attributes), return this
+            return this;
         }
     }
 }

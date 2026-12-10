@@ -3,8 +3,8 @@ using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Text.RegularExpressions;
 using TorchSharp;
+using TorchSharpUtility.Helper;
 using TransformersSharp.configuration_utils;
-using TransformersSharp.Helper;
 using static TorchSharp.torch;
 
 namespace TransformersSharp.utils
@@ -285,6 +285,65 @@ namespace TransformersSharp.utils
             {
                 return obj;
             }
+        }
+
+        public static bool isTrueValue(dynamic value, bool notFalseIsTrue = false)
+        {
+            if(value is null)
+            {
+                return false;
+            }
+
+            var str = value.ToString().ToLower();
+
+            if (notFalseIsTrue)
+            {
+                if (str == "false" || str == "0")
+                {
+                    return false;
+                }
+
+                return true;
+            }
+            else
+            {
+                return str == "true" || str == "1";
+            }
+        }
+
+        /// <summary>
+        /// Tests if `x` is a torch dtype or not. Safe to call even if torch is not installed.
+        /// </summary>
+        /// <param name="x"></param>
+        /// <returns></returns>
+        public static bool is_torch_dtype(dynamic x)
+        {
+            if(!import_utils.is_torch_available())
+            {
+                return false;
+            }
+
+            if(x is string str)
+            {
+                return Enum.TryParse(typeof(ScalarType), str, out _);
+            }
+
+            return x is ScalarType;
+        }
+
+        /// <summary>
+        /// Tests if `x` is a torch device or not. Safe to call even if torch is not installed.
+        /// </summary>
+        /// <param name="x"></param>
+        /// <returns></returns>
+        public static bool is_torch_device(dynamic x)
+        {
+            if (!import_utils.is_torch_available())
+            {
+                return false;
+            }
+
+            return x is torch.Device;
         }
     }
 }

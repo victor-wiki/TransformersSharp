@@ -2,6 +2,7 @@
 using SharpUtility.Extension;
 using SharpUtility.Helper;
 using TransformersSharp.Extension;
+using TransformersSharp.generation.logits_process;
 
 namespace TransformersSharp.generation.configuration_utils
 {

@@ -1,6 +1,8 @@
 ﻿using NumSharp;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
+using TokenizersSharp.core;
+using TorchSharpUtility.Helper;
 using TransformersSharp.Helper;
 using TransformersSharp.Model;
 using TransformersSharp.tokenization_utils;
@@ -14,8 +16,7 @@ namespace TransformersSharp.models.wav2vec2
     {
         public override Dictionary<string, string> vocab_files_names { get; } = tokenization_wav2vec2.VOCAB_FILES_NAMES;
         public string[] model_input_names { get; set; } = ["input_ids", "attention_mask"];
-        public bool do_lower_case { get; set; }
-        public string replace_word_delimiter_char { get; set; }
+        public bool do_lower_case { get; set; }       
         public string target_lang { get; set; }
         public Dictionary<string, dynamic> vocab { get; set; }
         public Dictionary<string, dynamic> encoder { get; set; }
@@ -323,7 +324,7 @@ namespace TransformersSharp.models.wav2vec2
             return new Dictionary<string, dynamic>() { { "text", @string }, { "char_offsets", char_offsets }, { "word_offsets", word_offsets } };
         }
 
-        private List<Dictionary<string, dynamic>> _get_word_offsets(List<Dictionary<string, dynamic>> offsets, string word_delimiter_char = " ")
+        internal override List<Dictionary<string, dynamic>> _get_word_offsets(List<Dictionary<string, dynamic>> offsets, string word_delimiter_char = " ")
         {
             var word_offsets = new List<Dictionary<string, dynamic>>();
 

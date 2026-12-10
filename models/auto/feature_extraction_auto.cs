@@ -18,7 +18,7 @@ namespace TransformersSharp.models.auto
 
         public static LazyAutoMapping FEATURE_EXTRACTOR_MAPPING => _FEATURE_EXTRACTOR_MAPPING;
 
-        public static OrderedDictionary<string, string> MISSING_FEATURE_EXTRACTOR_MAPPING_NAMES = new OrderedDictionary<string, string>()
+        public static OrderedDictionary<string, dynamic> MISSING_FEATURE_EXTRACTOR_MAPPING_NAMES = new OrderedDictionary<string, dynamic>()
        {
         {"audioflamingo3", "WhisperFeatureExtractor"},
         {"canary", "ParakeetFeatureExtractor"},

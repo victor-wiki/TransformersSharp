@@ -17,6 +17,7 @@ using TransformersSharp.utils;
 using Type = System.Type;
 using TypeError = PyException.common.TypeError;
 using ValueError = PyException.common.ValueError;
+using OSError = PyException.common.OSError;
 
 namespace TransformersSharp.processing_utils
 {
@@ -734,7 +735,7 @@ namespace TransformersSharp.processing_utils
                                                         args.clone());
 
                 }
-                catch (OSError ex)
+                catch (PyException.common.OSError ex)
                 {
                     // Raise any environment error raise by `cached_file`. It will have a helpful error message adapted to
                     // the original exception.

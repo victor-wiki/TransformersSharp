@@ -3,6 +3,7 @@ using PhonemizerSharp;
 using PhonemizerSharp.backend;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
+using TorchSharpUtility.Helper;
 using TransformersSharp.Helper;
 using TransformersSharp.Model;
 using TransformersSharp.tokenization_utils;
@@ -397,10 +398,10 @@ namespace TransformersSharp.models.wav2vec2_phoneme
             return text;
         }
 
-        public override List<dynamic> decode(dynamic token_ids, bool skip_special_tokens = false, Dictionary<string, dynamic> kwargs = null)
+        public override List<dynamic> decode(dynamic token_ids, bool skip_special_tokens = false, bool output_char_offsets = false, Dictionary<string, dynamic> kwargs = null)
         {
             bool? clean_up_tokenization_spaces = kwargs.get<bool?>("clean_up_tokenization_spaces", false);
-            bool? output_char_offsets = kwargs.get<bool?>("output_char_offsets", false);
+            output_char_offsets = kwargs.get<bool>("output_char_offsets", false);
 
             // Convert inputs to python lists
             token_ids = generic.to_py_obj(token_ids);
@@ -417,7 +418,7 @@ namespace TransformersSharp.models.wav2vec2_phoneme
 
         public override dynamic batch_decode(List<dynamic> sequences, bool skip_special_tokens = false, bool? clean_up_tokenization_spaces = null, bool output_char_offsets = false, Dictionary<string, dynamic> kwargs = null)
         {
-            bool output_word_offsets = kwargs.get("output_word_offsets", false);
+            var output_word_offsets = kwargs.get("output_word_offsets", false);
 
             kwargs["clean_up_tokenization_spaces"] = clean_up_tokenization_spaces;
 

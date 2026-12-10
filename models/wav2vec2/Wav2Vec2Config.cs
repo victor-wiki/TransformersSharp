@@ -6,9 +6,9 @@ namespace TransformersSharp.models.wav2vec2
     public class Wav2Vec2Config : PreTrainedConfig
     {
         public override string model_type => "wav2vec2";
-        public long? vocab_size { get; set; } = 32;
-        public int hidden_size { get; set; } = 768;
-        public int num_hidden_layers { get; set; } = 12;
+        public override long? vocab_size { get; set; } = 32;
+        public override int hidden_size { get; set; } = 768;
+        public override int num_hidden_layers { get; set; } = 12;
         public int num_attention_heads { get; set; } = 12;
         public int intermediate_size { get; set; } = 3072;
         public dynamic hidden_act { get; set; } = "gelu";
@@ -31,7 +31,7 @@ namespace TransformersSharp.models.wav2vec2
         public int num_conv_pos_embedding_groups { get; set; } = 16;
         public bool do_stable_layer_norm { get; set; }
         public bool apply_spec_augment { get; set; } = true;
-        public float mask_time_prob { get; set; } = 0.05f;
+        public override float mask_time_prob { get; set; } = 0.05f;
         public int mask_time_length { get; set; } = 10;
         public int mask_time_min_masks { get; set; } = 2;
         public float mask_feature_prob { get; set; } = 0.0f;
@@ -45,16 +45,15 @@ namespace TransformersSharp.models.wav2vec2
         public int proj_codevector_dim { get; set; } = 256;
         public float diversity_loss_weight { get; set; } = 0.1f;
         public string ctc_loss_reduction { get; set; } = "sum";
-        public bool ctc_zero_infinity { get; set; }
-        public bool use_weighted_layer_sum { get; set; }
+        public bool ctc_zero_infinity { get; set; }       
         public int classifier_proj_size { get; set; } = 256;
         public List<int> tdnn_dim { get; set; } = [512, 512, 512, 512, 1500];
         public List<int> tdnn_kernel { get; set; } = [5, 3, 3, 1, 1];
         public List<int> tdnn_dilation { get; set; } = [1, 2, 3, 1, 1];
         public int xvector_output_dim { get; set; } = 512;
-        public int? pad_token_id { get; set; } = 0;
-        public int? bos_token_id { get; set; } = 1;
-        public dynamic eos_token_id { get; set; } = 2;
+        public override int? pad_token_id { get; set; } = 0;
+        public override int? bos_token_id { get; set; } = 1;
+        public override int? eos_token_id { get; set; } = 2;
         public bool add_adapter { get; set; }
         public int adapter_kernel_size { get; set; } = 3;
         public int adapter_stride { get; set; } = 2;

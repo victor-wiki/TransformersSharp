@@ -11,7 +11,9 @@ namespace TransformersSharp.models.auto
     /// </summary>
     public class AutoConfig
     {
-        public static async Task<dynamic> from_pretrained(string pretrained_model_name_or_path, Dictionary<string, dynamic> kwargs)
+        public List<dynamic> architectures { get; set; }
+
+        public static async Task<dynamic> from_pretrained(string pretrained_model_name_or_path, Dictionary<string, dynamic> kwargs = null)
         {
             kwargs ??= new Dictionary<string, dynamic>();
 
@@ -90,7 +92,7 @@ namespace TransformersSharp.models.auto
 
                 if (config_class.IsSubclassOf(typeof(PreTrainedConfig)))
                 {
-                    return PreTrainedConfig.from_dict(config_dict: config_dict, kwargs: unused_kwargs);
+                    return PreTrainedConfig.from_dict(config_dict: config_dict, kwargs: unused_kwargs.clone());
                 }
             }
 

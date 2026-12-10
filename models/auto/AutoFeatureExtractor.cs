@@ -55,7 +55,7 @@ namespace TransformersSharp.models.auto
                 // It could be in `config.feature_extractor_type``
                 feature_extractor_class = config.getattr<object>("feature_extractor_type", null);
 
-                if (config.hasattr("auto_map") && config.getattr<Dictionary<string, dynamic>>("auto_map").ContainsKey("AutoFeatureExtractor"))
+                if (config.hasattr("auto_map") && config.getattr<Dictionary<string, dynamic>>("auto_map")?.ContainsKey("AutoFeatureExtractor")==true)
                 {
                     feature_extractor_auto_map = config.getattr<Dictionary<string, dynamic>>("auto_map")["AutoFeatureExtractor"];
                 }

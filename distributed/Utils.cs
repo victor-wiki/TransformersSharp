@@ -165,5 +165,20 @@ namespace TransformersSharp.distributed
         {
             return is_torch_distributed_initialized() && int.Parse(Environment.GetEnvironmentVariable("LOCAL_RANK") ?? "-1") == 0;
         }
+
+        internal static int _get_torch_distributed_world_size()
+        {
+            if(!is_torch_distributed_initialized())
+            {
+                return 1;
+            }
+
+            return 1; // torch.distributed.get_world_size(); ////to do
+        }
+
+        public static bool is_available()
+        {
+            return false; ////to do
+        }
     }
 }

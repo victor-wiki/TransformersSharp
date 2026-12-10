@@ -262,6 +262,7 @@ namespace TransformersSharp.models.auto
             {"glpn", "GLPNConfig"},
             {"got_ocr2", "GotOcr2Config"},
             {"gpt2", "GPT2Config"},
+            {"gpt-sw3", "GPT2Config" },
             {"gpt_bigcode", "GPTBigCodeConfig"},
             {"gpt_neo", "GPTNeoConfig"},
             {"gpt_neox", "GPTNeoXConfig"},
@@ -1024,7 +1025,7 @@ namespace TransformersSharp.models.auto
         };
 
 
-        public static readonly OrderedDictionary<string, string> FEATURE_EXTRACTOR_MAPPING_NAMES = new OrderedDictionary<string, string>()
+        public static readonly OrderedDictionary<string, dynamic> FEATURE_EXTRACTOR_MAPPING_NAMES = new OrderedDictionary<string, dynamic>()
         {
             {"audio-spectrogram-transformer", "ASTFeatureExtractor"},
             {"clap", "ClapFeatureExtractor"},

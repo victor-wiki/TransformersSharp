@@ -9,7 +9,7 @@ namespace TransformersSharp.generation.configuration_utils
     public class CompileConfig
     {
         // Used to flag our `generate` call to compile on e.g. CPU. Often not optimal, but useful for testing purposes.
-        private bool? _compile_all_devices;
+        internal bool? _compile_all_devices;
 
         public bool fullgraph { get; set; }
         public bool? dynamic { get; set; }

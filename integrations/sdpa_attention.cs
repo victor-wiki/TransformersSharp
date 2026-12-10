@@ -1,8 +1,13 @@
-﻿using SharpUtility.Extension;
+﻿using NumSharp;
+using SharpUtility.Extension;
 using SharpUtility.Helper;
 using TorchSharp;
+using TorchSharp.Modules;
 using TransformersSharp.Extension;
+using TransformersSharp.tokenization;
 using TransformersSharp.utils;
+using static Tensorboard.CostGraphDef.Types;
+using static Tensorboard.TensorShapeProto.Types;
 using static TorchSharp.torch;
 
 namespace TransformersSharp.integrations
@@ -117,18 +122,58 @@ namespace TransformersSharp.integrations
                 is_causal = false;
             }
 
-            var attn_output = torch.nn.functional.scaled_dot_product_attention(query,
-                                                                                key,
-                                                                                value,
-                                                                                attn_mask: attention_mask,
-                                                                                p: dropout,
-                                                                                /*scale : scaling,*/ ////to do
-                                                                                is_causal: is_causal.Value/*,
-                                                                                **sdpa_kwargs*/);
+            var attn_output =  scaled_dot_product_attention(
+                                query: query,
+                                key: key,
+                                value: value,
+                                attn_mask: attention_mask,
+                                dropout_p: dropout,
+                                is_causal: is_causal.Value,
+                                scale : scaling
+                                /*sdpa_kwargs*/); ////to do
 
             attn_output = attn_output.transpose(1, 2).contiguous();
 
             return (attn_output, null);
+        }
+
+        public static torch.Tensor scaled_dot_product_attention(Tensor query, Tensor key, Tensor value, Tensor attn_mask,
+                    float dropout_p = 0.0f, double? scale = null, bool? is_causal = null, Tensor position_bias = null, bool enable_gqa = false)
+        {
+            var (L, S) = (query.size(-2), key.size(-2));
+            var scale_factor = scale is null ? 1.0 / Math.Sqrt(query.size(-1)) : scale;
+            var attn_bias = torch.zeros(L, S, dtype: query.dtype, device: query.device);
+
+            if (is_causal == true)
+            {
+                var temp_mask = torch.ones(L, S, dtype: torch.@bool, device: query.device).tril(diagonal: 0);
+                attn_bias.masked_fill_(temp_mask.logical_not(), float.NegativeInfinity);
+            }
+
+            if(attn_mask is not null)
+            {
+                if(attn_mask.dtype == torch.@bool)
+                {
+                    attn_bias.masked_fill_(attn_mask.logical_not(), float.NegativeInfinity);
+                }
+                else
+                {
+                    attn_bias = attn_mask + attn_bias;
+                }
+            }
+
+            if(enable_gqa)
+            {
+                key = key.repeat_interleave(torch.floor(query.size(-3) / key.size(-3)), -3);
+                value = value.repeat_interleave(torch.floor(query.size(-3) / value.size(-3)), -3);
+            }
+
+            var attn_weight = torch.matmul(query, key.transpose(-2, -1)) * scale_factor;
+            attn_weight += attn_bias;
+            attn_weight = torch.softmax(attn_weight, dim: -1);
+            attn_weight = torch.nn.functional.dropout(attn_weight, dropout_p, training: true);
+
+            return attn_weight.matmul(value);
         }
 
         /// <summary>

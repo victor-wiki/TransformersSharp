@@ -1,4 +1,5 @@
 ﻿using SharpUtility.Helper;
+using TransformersSharp.generation.logits_process;
 
 namespace TransformersSharp.generation.configuration_utils
 {

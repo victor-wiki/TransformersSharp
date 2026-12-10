@@ -2,6 +2,7 @@
 using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Numerics;
+using TokenizersSharp.core;
 using TransformersSharp.Extension;
 using TransformersSharp.Helper;
 using TransformersSharp.tokenization;
@@ -29,7 +30,7 @@ namespace TransformersSharp.tokenization_utils
         public int total_vocab_size { get; set; }
         public string token_type_ids_pattern { get; set; }
         public string special_tokens_pattern { get; set; }
-        public bool token_type_ids_include_special_tokens { get; set; }
+        public bool token_type_ids_include_special_tokens { get; set; }       
         public int? cls_token_id { get { return this.__getattr__(nameof(cls_token_id)); } set { this.__setattr__(nameof(cls_token_id), value); } }
         public int? sep_token_id { get { return this.__getattr__(nameof(sep_token_id)); } set { this.__setattr__(nameof(sep_token_id), value); } }
 
@@ -135,7 +136,7 @@ namespace TransformersSharp.tokenization_utils
         /// <param name="new_tokens"></param>
         /// <param name="special_tokens"></param>
         /// <returns></returns>
-        public override int _add_tokens(List<dynamic> new_tokens, bool special_tokens = false)
+        protected override int _add_tokens(List<dynamic> new_tokens, bool special_tokens = false)
         {
             var added_tokens = 0;
 
@@ -152,6 +153,11 @@ namespace TransformersSharp.tokenization_utils
             for (var i = 0; i < new_tokens.Count; i++)
             {
                 var token = new_tokens[i];
+
+                if(token is null)
+                {
+                    continue;
+                }
 
                 if (!(token is string || token is AddedToken))
                 {

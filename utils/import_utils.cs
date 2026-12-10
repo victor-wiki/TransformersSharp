@@ -33,7 +33,7 @@ namespace TransformersSharp.utils
         /// <returns></returns>
         public static bool is_env_variable_true(string env_variable)
         {
-            return ArrayHelper.GetArray("true", "1", "y", "yes", "on").Contains((Environment.GetEnvironmentVariable(env_variable) ?? "false").ToLower()); 
+            return ArrayHelper.GetArray("true", "1", "y", "yes", "on").Contains((Environment.GetEnvironmentVariable(env_variable) ?? "false").ToLower());
         }
 
         public static bool is_tokenizers_available()
@@ -63,7 +63,7 @@ namespace TransformersSharp.utils
 
         public static bool is_torch_cuda_available()
         {
-            if(is_torch_available())
+            if (is_torch_available())
             {
                 return torch.cuda_is_available();
             }
@@ -81,14 +81,44 @@ namespace TransformersSharp.utils
             return false; ////to do
         }
 
-        public static bool is_torch_xpu_available()
+        /// <summary>
+        ///  Checks if XPU acceleration is available via stock PyTorch (>=2.6) and
+        ///  potentially if a XPU is in the environment.
+        /// </summary>
+        /// <param name="check_device"></param>
+        /// <returns></returns>
+        public static bool is_torch_xpu_available(bool check_device = false)
+        {
+            return false; ////to do
+        }
+
+        /// <summary>
+        /// Checks if `torch.hpu` is available and potentially if a HPU is in the environment
+        /// </summary>
+        /// <returns></returns>
+        public static bool is_torch_hpu_available()
+        {
+            return false; ////to do
+        }
+
+        /// <summary>
+        /// Checks if `torch_musa` is installed and potentially if a MUSA is in the environment
+        /// </summary>
+        /// <param name="check_device"></param>
+        /// <returns></returns>
+        public static bool is_torch_musa_available(bool check_device = false)
+        {
+            return false; ////to do
+        }
+
+        public static bool is_torch_mps_available(string min_version = null)
         {
             return false; ////to do
         }
 
         public static bool is_rocm_platform()
         {
-            if(is_torch_available())
+            if (is_torch_available())
             {
                 ////to do
             }
@@ -157,6 +187,21 @@ namespace TransformersSharp.utils
         }
 
         public static bool is_mlx_available()
+        {
+            return false; ////to do
+        }
+
+        public static bool is_torchdynamo_compiling()
+        {
+            return false; ////to do
+        }
+
+        public static bool is_optimum_quanto_available()
+        {
+            return false; // is_optimum_available() && _is_package_available("optimum.quanto")[0] ////to do
+        }
+
+        public static bool is_hqq_available(string min_version = HQQ_MIN_VERSION)
         {
             return false; ////to do
         }
