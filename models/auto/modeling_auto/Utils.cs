@@ -915,8 +915,8 @@ namespace TransformersSharp.models.auto.modeling_auto
             {"llava_onevision", "LlavaOnevisionForConditionalGeneration"},
             {"minicpmv4_6", "MiniCPMV4_6ForConditionalGeneration"},
             {"minimax_m3_vl", "MiniMaxM3SparseForConditionalGeneration"},
-            {"mistral3", "Mistral3ForConditionalGeneration"},
-            {"mistral4", "Mistral4ForCausalLM"},
+            //{"mistral3", "Mistral3ForConditionalGeneration"}, ////to do
+            //{"mistral4", "Mistral4ForCausalLM"}, ////to do
             {"mllama", "MllamaForConditionalGeneration"},
             {"muse_glimmer", "MuseGlimmerForConditionalGeneration"},
             {"ovis2", "Ovis2ForConditionalGeneration"},
