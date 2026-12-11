@@ -30,7 +30,7 @@ namespace TransformersSharp.generation.configuration_utils
         // Hash to detect whether the instance was modified after loading
         private int? _original_object_hash;
 
-        public readonly string[] extra_output_flags = ["output_attentions", "output_hidden_states", "output_scores", "output_logits"];       
+        public readonly string[] extra_output_flags = ["output_attentions", "output_hidden_states", "output_scores", "output_logits"];
         #endregion
 
         #region Properties
@@ -109,8 +109,8 @@ namespace TransformersSharp.generation.configuration_utils
         public float? no_speech_threshold { get; set; }
         public bool? condition_on_prev_tokens { get; set; }
         public string prompt_condition_type { get; set; }
-        public Dictionary<string, int> lang_to_id { get; set; }
-        public Dictionary<string, int> task_to_id { get; set; }
+        public Dictionary<string, long> lang_to_id { get; set; }
+        public Dictionary<string, long> task_to_id { get; set; }
         public int? no_timestamps_token_id { get; set; }
         public float? penalty_alpha { get; set; }
         public dynamic dola_layers { get; set; }
@@ -226,10 +226,6 @@ namespace TransformersSharp.generation.configuration_utils
             this.num_beam_groups = kwargs.pop("num_beam_groups", null);
             this.constraints = kwargs.pop("constraints", null);
             this.force_words_ids = kwargs.pop("force_words_ids", null);
-
-            //var forced_decoder_ids = kwargs.pop("forced_decoder_ids", null);
-            //this.forced_decoder_ids = forced_decoder_ids != null ? (forced_decoder_ids as IEnumerable<object>).Select(item=> (item as List<object>).Select(t=>(long?)t).ToList()).ToList() : null;
-
             this.prefill_chunk_size = kwargs.pop("prefill_chunk_size", null);
 
             // Common attributes
@@ -245,18 +241,54 @@ namespace TransformersSharp.generation.configuration_utils
                 foreach (var item in kwargs)
                 {
                     string key = item.Key;
-                    object value = item.Value;
+                    dynamic value = item.Value;
 
-                    try ////????
+                    try
                     {
-                        this.setattr(key, value);
+                        if (key == "forced_decoder_ids")
+                        {
+                            value = value != null ? (value as IEnumerable<object>).Select(item => (item as List<object>).Select(t => (long?)t).ToList()).ToList() : null;
+                        }
+                        else if (key == "lang_to_id")
+                        {
+                            var lang_to_id = value as Dictionary<string, object>;
+
+                            if (lang_to_id != null)
+                            {
+                                this.lang_to_id ??= new Dictionary<string, long>();
+
+                                foreach (var (k, v) in lang_to_id)
+                                {
+                                    this.lang_to_id.Add(k, (long)v);
+                                }
+
+                                continue;
+                            }
+                        }
+                        else if (key == "task_to_id")
+                        {
+                            var task_to_id = value as Dictionary<string, object>;
+
+                            if (task_to_id != null)
+                            {
+                                this.task_to_id ??= new Dictionary<string, long>();
+
+                                foreach (var (k, v) in task_to_id)
+                                {
+                                    this.task_to_id.Add(k, (long)v);
+                                }
+
+                                continue;
+                            }
+                        }
+
+                        this.setattr(key, value as object);
                     }
                     catch (Exception ex)
                     {
                         LogHelper.LogError($"Can't set {key} with value {value} for {this.GetType().Name}");
                         throw ex;
                     }
-
                 }
             }
             else
@@ -641,9 +673,9 @@ namespace TransformersSharp.generation.configuration_utils
             var constructInfo = cls.GetConstructors().FirstOrDefault(item => item.GetParameters().Count() > 0);
             var callingParameters = new List<object>();
 
-            foreach(var parameter in constructInfo.GetParameters())
+            foreach (var parameter in constructInfo.GetParameters())
             {
-                if(parameter.Name == "kwargs")
+                if (parameter.Name == "kwargs")
                 {
                     callingParameters.Add(dict);
                 }
@@ -676,7 +708,7 @@ namespace TransformersSharp.generation.configuration_utils
             foreach (var item in kwargs)
             {
                 var key = item.Key;
-                var value = item.Value;               
+                var value = item.Value;
 
                 if (allow_custom_entries && !this.hasattr(key))
                 {

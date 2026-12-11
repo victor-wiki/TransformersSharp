@@ -20,9 +20,9 @@ namespace TransformersSharp.generation.logits_process
     {
         private bool _detect_timestamp_from_logprob = false;
 
-        public int no_timestamps_token_id { get; set; }
-        public int timestamp_begin { get; set; } = 0;
-        public int? eos_token_id { get; set; }
+        public long no_timestamps_token_id { get; set; }
+        public long timestamp_begin { get; set; } = 0;
+        public long? eos_token_id { get; set; }
         public long? begin_index { get; set; }
         public long? max_initial_timestamp_index { get; set; }
 

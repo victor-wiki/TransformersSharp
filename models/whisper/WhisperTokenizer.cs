@@ -82,7 +82,7 @@ namespace TransformersSharp.models.whisper
                     }
                 }
 
-                List<int> bos_sequence = [bos_token_id.Value];
+                List<int> bos_sequence = bos_token_id is null? []: [bos_token_id.Value];
 
                 if (this.language is not null)
                 {

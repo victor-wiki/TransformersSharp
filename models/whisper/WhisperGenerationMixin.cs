@@ -100,7 +100,7 @@ namespace TransformersSharp.models.whisper
             this._set_prompt_condition_type(generation_config: generation_config, prompt_condition_type: prompt_condition_type);
 
             // pass this.config for backward compatibility
-            var init_tokens = this._retrieve_init_tokens(
+            var init_tokens = this._retrieve_init_tokens(gmodel,
                                 input_features,
                                 batch_size: batch_size,
                                 generation_config: generation_config,
@@ -178,7 +178,7 @@ namespace TransformersSharp.models.whisper
             // we set a flag in the generation config to force the model to make only one call to generate and return the decoder input token ids and eos token id
             if (kwargs.ContainsKey("assistant_model"))
             {
-                assistant_model.generation_config.force_unique_generate_call = true;
+                assistant_model.generationMixin.generation_config.force_unique_generate_call = true;
             }
 
             if (force_unique_generate_call is null)
@@ -250,7 +250,7 @@ namespace TransformersSharp.models.whisper
                                                 device: init_tokens.device,
                                                 suppress_tokens: suppress_tokens,
                                                 timestamp_begin: timestamp_begin,
-                                                kwargs: kwargs.clone()
+                                                kwargs: kwargs
                                             );
 
                 decoder_input_ids = result.Item1;
@@ -640,13 +640,20 @@ namespace TransformersSharp.models.whisper
 
             foreach(var arg in kwargs)
             {
-                if(arg.Value is torch.Tensor tensor)
+                if(arg.Value is torch.Tensor or NDArray or IEnumerable<torch.Tensor> or IEnumerable<NDArray>)
                 {
                     dict.Add(arg.Key, arg.Value);
                 }
                 else
                 {
-                    dict.Add(arg.Key, ObjectHelper.Clone(arg.Value));
+                    try
+                    {
+                        dict.Add(arg.Key, ObjectHelper.Clone(arg.Value));
+                    }
+                    catch (Exception ex)
+                    {
+                        dict.Add(arg.Key, arg.Value);
+                    }
                 }
             }
 
@@ -681,16 +688,23 @@ namespace TransformersSharp.models.whisper
                 }
 
                 Dictionary<string, dynamic> dict_generate_kwargs = new Dictionary<string, dynamic>();
-
+             
                 foreach (var arg in kwargs)
                 {
-                    if (arg.Value is torch.Tensor tensor)
+                    if (arg.Value is torch.Tensor or NDArray or IEnumerable<torch.Tensor> or IEnumerable<NDArray>)
                     {
                         dict_generate_kwargs.Add(arg.Key, arg.Value);
                     }
                     else
                     {
-                        dict_generate_kwargs.Add(arg.Key, ObjectHelper.Clone(arg.Value));
+                        try
+                        {
+                            dict_generate_kwargs.Add(arg.Key, ObjectHelper.Clone(arg.Value));
+                        }
+                        catch (Exception ex)
+                        {
+                            dict_generate_kwargs.Add(arg.Key, arg.Value);
+                        }
                     }
                 }
 
@@ -1909,7 +1923,7 @@ namespace TransformersSharp.models.whisper
             }
         }
 
-        private torch.Tensor _retrieve_init_tokens(torch.Tensor input_features, long batch_size, GenerationConfig generation_config, WhisperConfig config, long? num_segment_frames, Dictionary<string, dynamic> kwargs)
+        private torch.Tensor _retrieve_init_tokens(GenerativePreTrainedModel gmodel, torch.Tensor input_features, long batch_size, GenerationConfig generation_config, WhisperConfig config, long? num_segment_frames, Dictionary<string, dynamic> kwargs)
         {
             // short function to replace num with a itr in lst
             Func<List<long?>, long?, IEnumerable<long>, List<long?>> replace_or_add = (lst, num, itr) =>
@@ -1928,7 +1942,7 @@ namespace TransformersSharp.models.whisper
                 return lst;
             };
 
-            Func<string, int> language_to_id = (language) =>
+            Func<string, long> language_to_id = (language) =>
             {
                 language = language.ToLower();
 
@@ -2052,7 +2066,7 @@ namespace TransformersSharp.models.whisper
             var init_tokens_list = languages.Select(item => init_tokens.ToList()).ToList();
 
             // Update init_tokens with languages
-            List<int> lang_ids = null;
+            List<long> lang_ids = null;
 
             if (language is not null)
             {
@@ -2061,12 +2075,14 @@ namespace TransformersSharp.models.whisper
             else if (is_lang_id_undefined)
             {
                 // language is not defined or intentionally set to `None` to trigger language detection
-                lang_ids = TorchHelper.GetInt32Array(this.detect_language(
-                    input_features: input_features,
-                    encoder_outputs: kwargs.get<dynamic>("encoder_outputs", null),
-                    generation_config: generation_config,
-                    num_segment_frames: num_segment_frames
-                ).tolist()).ToList();
+                var result = this.detect_language(gmodel,
+                                input_features: input_features,
+                                encoder_outputs: kwargs.get<dynamic>("encoder_outputs", null),
+                                generation_config: generation_config,
+                                num_segment_frames: num_segment_frames
+                            ).tolist();
+
+                lang_ids = (TorchHelper.GetInt64Array(result) as long[]).ToList();
             }
 
             if (lang_ids is not null)
@@ -2086,7 +2102,7 @@ namespace TransformersSharp.models.whisper
             }
 
             languages = null;
-            int? task_id = null;
+            long? task_id = null;
 
             // Update init_tokens with task
             foreach (var i in RangeHelper.GetRange(init_tokens_list.Count))
@@ -2146,7 +2162,7 @@ namespace TransformersSharp.models.whisper
         /// <param name="generation_config"></param>
         /// <param name="num_segment_frames"></param>
         /// <returns></returns>
-        public torch.Tensor detect_language(torch.Tensor input_features = null, dynamic encoder_outputs = null, GenerationConfig generation_config = null, long? num_segment_frames = 3000)
+        public torch.Tensor detect_language(GenerativePreTrainedModel gmodel, torch.Tensor input_features = null, dynamic encoder_outputs = null, GenerationConfig generation_config = null, long? num_segment_frames = 3000)
         {
             Dictionary<string, dynamic> inputs = null;
             long batch_size = 0;
@@ -2178,27 +2194,34 @@ namespace TransformersSharp.models.whisper
 
             using (torch.no_grad())
             {
-                logits = (this.model as WhisperModel).forward(input_features: inputs.get<torch.Tensor>("input_features"),
-                    attention_mask: inputs.get<torch.Tensor>("attention_mask"),
-                    decoder_attention_mask: inputs.get<torch.Tensor>("decoder_attention_mask"),
-                    encoder_outputs: inputs.get<torch.Tensor>("encoder_outputs"),
-                    decoder_position_ids: inputs.get<torch.Tensor>("decoder_position_ids"),
-                    decoder_inputs_embeds: inputs.get<torch.Tensor>("decoder_inputs_embeds"),
-                    past_key_values: inputs.get<Cache>("past_key_values"),
-                    decoder_input_ids: decoder_input_ids,
-                    use_cache: false
-                    )["logits"][TensorIndex.Colon, -1];
+                Seq2SeqLMOutput result = (gmodel.model as WhisperForConditionalGeneration).forward(
+                                input_features: inputs.get<torch.Tensor>("input_features"),
+                                attention_mask: inputs.get<torch.Tensor>("attention_mask"),
+                                decoder_attention_mask: inputs.get<torch.Tensor>("decoder_attention_mask"),
+                                encoder_outputs: inputs.get<torch.Tensor>("encoder_outputs"),
+                                decoder_position_ids: inputs.get<torch.Tensor>("decoder_position_ids"),
+                                decoder_inputs_embeds: inputs.get<torch.Tensor>("decoder_inputs_embeds"),
+                                past_key_values: inputs.get<Cache>("past_key_values"),
+                                decoder_input_ids: decoder_input_ids,
+                                use_cache: false
+                                );
+
+                logits = result.logits[TensorIndex.Colon, -1];
             }
 
             var non_lang_mask = torch.ones_like(logits[0], dtype: torch.@bool);
-            non_lang_mask[generation_config.lang_to_id.Values.Count] = false;
 
-            logits[TensorIndex.Colon, non_lang_mask] = -np.inf;
+            var mask = torch.tensor(generation_config.lang_to_id.Values.ToArray());
+
+            non_lang_mask[mask] = false;
+
+            //logits[TensorIndex.Colon, non_lang_mask] = float.NegativeInfinity; ////to do
+
+            logits.masked_fill_(non_lang_mask, -np.inf);            
 
             var lang_ids = logits.argmax(-1);
 
             return lang_ids;
-
         }
 
         private void _set_prompt_condition_type(GenerationConfig generation_config, string prompt_condition_type)
@@ -2249,7 +2272,7 @@ namespace TransformersSharp.models.whisper
 
                 if (attention_mask is not null)
                 {
-                    generation_config.num_frames = attention_mask.sum(-1).cpu().item<int>();
+                    generation_config.num_frames = (int?)attention_mask.sum(-1).cpu().item<float>();
                 }
                 else
                 {

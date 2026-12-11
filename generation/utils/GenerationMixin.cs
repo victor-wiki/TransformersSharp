@@ -426,11 +426,11 @@ namespace TransformersSharp.generation.utils
             // Check length values before updating the config with defaults. We'll use it later to define the final min/max length (# 6)
             var has_default_max_length = kwargs.get<long?>("max_length") is null
                 && (generation_config is null || generation_config.max_length is null)
-                && gmodel.model.generation_config.max_length is null;
+                && gmodel.model.generationMixin.generation_config.max_length is null;
 
             var has_default_min_length = kwargs.get<int?>("min_length") is null
                 && (generation_config is null || generation_config.min_length is null)
-                && gmodel.model.generation_config.min_length is null;
+                && gmodel.model.generationMixin.generation_config.min_length is null;
 
             Dictionary<string, dynamic> model_kwargs = null;
 
@@ -1593,12 +1593,12 @@ namespace TransformersSharp.generation.utils
 
             if (is_encoder_decoder)
             {
-                if (model_kwargs.get<torch.Tensor>("encoder_outputs") is null)
+                if (model_kwargs.get<dynamic>("encoder_outputs") is null)
                 {
                     throw new ValueError("If `is_encoder_decoder` is True, make sure that `encoder_outputs` is defined.");
                 }
 
-                model_kwargs["encoder_outputs"] = _expand_dict_for_generation(model_kwargs["encoder_outputs"]);
+                model_kwargs["encoder_outputs"] = _expand_dict_for_generation((model_kwargs["encoder_outputs"] as BaseModelOutput).ToDictionary());
             }
 
             return (input_ids, model_kwargs);
@@ -1950,7 +1950,7 @@ namespace TransformersSharp.generation.utils
             // if yes and `inputs` is None use kwarg inputs
             var inputs_kwarg = model_kwargs.pop(input_name, null);
 
-            if (inputs_kwarg is not null && inputs is not null)
+            if (inputs_kwarg is not null && inputs is not null && !inputs_kwarg.Equals(inputs))
             {
                 throw new ValueError($"`inputs`: {inputs}` were passed alongside {input_name} which is not allowed. " +
                     $"Make sure to either pass {inputs} or {input_name}=...");
@@ -2213,11 +2213,11 @@ namespace TransformersSharp.generation.utils
                 }
             }
 
-            if (unused_model_args.HasValue())
-            {
-                throw new ValueError($"The following `model_kwargs` are not used by the model: {unused_model_args.ToFridenlyString()} (note: typos in the" +
-                                     " generate arguments will also show up in this list)");
-            }
+            //if (unused_model_args.HasValue()) ////to do
+            //{
+            //    throw new ValueError($"The following `model_kwargs` are not used by the model: {unused_model_args.ToFridenlyString()} (note: typos in the" +
+            //                         " generate arguments will also show up in this list)");
+            //}
         }
 
         /// <summary>

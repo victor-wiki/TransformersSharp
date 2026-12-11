@@ -32,6 +32,7 @@ namespace TransformersSharp.tokenization_utils
         protected bool? verbose = null;
         protected List<dynamic> _extra_special_tokens = null;
         private bool? _in_target_context_manager = null;
+        protected Tokenizer _tokenizer { get; set; }
         protected Dictionary<string, dynamic> kwargs;
 
         protected Dictionary<string, AddedToken> _special_tokens_map = null;
@@ -96,14 +97,32 @@ namespace TransformersSharp.tokenization_utils
                 var seen = new HashSet<string>();
                 var all_toks = new List<string>();
 
-                // Add named special tokens
-                foreach (var attr in this.SPECIAL_TOKENS_ATTRIBUTES)
+                if (this._special_tokens_map.HasValue())
                 {
-                    var value = this._special_tokens_map.GetValueOrDefault(attr);
-
-                    if (value is not null)
+                    // Add named special tokens
+                    foreach (var attr in this.SPECIAL_TOKENS_ATTRIBUTES)
                     {
-                        var token_str = value.ToString();
+                        var value = this._special_tokens_map.GetValueOrDefault(attr);
+
+                        if (value is not null)
+                        {
+                            var token_str = value.ToString();
+
+                            if (!seen.Contains(token_str))
+                            {
+                                all_toks.Add(token_str);
+                                seen.Add(token_str);
+                            }
+                        }
+                    }
+                }               
+
+                if(this._extra_special_tokens.HasValue())
+                {
+                    //Add extra special tokens
+                    foreach (var token in this._extra_special_tokens)
+                    {
+                        var token_str = token.ToString();
 
                         if (!seen.Contains(token_str))
                         {
@@ -111,19 +130,7 @@ namespace TransformersSharp.tokenization_utils
                             seen.Add(token_str);
                         }
                     }
-                }
-
-                //Add extra special tokens
-                foreach (var token in this._extra_special_tokens)
-                {
-                    var token_str = token.ToString();
-
-                    if (!seen.Contains(token_str))
-                    {
-                        all_toks.Add(token_str);
-                        seen.Add(token_str);
-                    }
-                }
+                }                
 
                 return all_toks;
             }
@@ -1920,7 +1927,10 @@ namespace TransformersSharp.tokenization_utils
                     throw new ValueError($"Cannot set a non-string value as the {key_without_id}");
                 }
 
-                this._special_tokens_map[key_without_id] = value is string? new AddedToken() { content = value }: value;
+                if(this._special_tokens_map is not null)
+                {
+                    this._special_tokens_map[key_without_id] = value is string ? new AddedToken() { content = value } : value;
+                }                
 
                 return;
             }

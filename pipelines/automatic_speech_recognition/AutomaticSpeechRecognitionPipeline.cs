@@ -673,6 +673,12 @@ namespace TransformersSharp.pipelines.automatic_speech_recognition
                         model = whisper                      
                     };
 
+                    var kwargs  = new Dictionary<string, dynamic>();
+
+                    kwargs.update(generate_kwargs);
+
+                    generate_kwargs["kwargs"] = kwargs;
+
                     tokens = MethodHelper.Invoke(methodInfo, whisper.generationMixin, generate_kwargs);
                 }
                 else

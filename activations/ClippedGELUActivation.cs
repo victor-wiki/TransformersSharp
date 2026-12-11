@@ -31,9 +31,9 @@ namespace TransformersSharp.activations
             this.max = max;
         }
 
-        public Tensor forward(Tensor x)
+        public Tensor forward(Tensor input)
         {
-            return torch.clip(ActivationGlobal.get_activation("gelu").forward(x), this.min, this.max);
+            return torch.clip(ActivationGlobal.get_activation("gelu").forward(input), this.min, this.max);
         }
     }
 }

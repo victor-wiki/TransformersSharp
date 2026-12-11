@@ -212,7 +212,7 @@ namespace TransformersSharp.pipelines.@base
 
                 if (MethodHelper.GetMethod(this.model.generationMixin.GetType(), "_prepare_generation_config") != null)
                 {
-                    var base_config = user_generation_config ?? ObjectHelper.Clone(this.model.generation_config);
+                    var base_config = user_generation_config ?? ObjectHelper.Clone(this.model.generationMixin.generation_config);
 
                     if (default_pipeline_generation_config is not null)
                     {
@@ -257,7 +257,7 @@ namespace TransformersSharp.pipelines.@base
                     // TODO (joao): no PT model should reach this line. However, some audio models with complex
                     // inheritance patterns do. Streamline those models such that this line is no longer needed.
                     // In those models, the default generation config is not (yet) used.
-                    this.generation_config = ObjectHelper.Clone(this.model.generation_config);
+                    this.generation_config = ObjectHelper.Clone(this.model.generationMixin.generation_config);
                 }
 
                 // Update the generation config with task specific params if they exist.

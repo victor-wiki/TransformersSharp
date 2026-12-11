@@ -1,4 +1,5 @@
-﻿using System;
+﻿using SharpUtility.Helper;
+using System;
 using System.Collections.Generic;
 using System.Formats.Asn1;
 using System.Text;
@@ -90,7 +91,21 @@ namespace TransformersSharp.models.whisper
             // Fully Connected
             residual = hidden_states;
             hidden_states = this.final_layer_norm.forward(hidden_states);
-            hidden_states = (Activator.CreateInstance(this.activation_fn) as nn.Module<torch.Tensor, torch.Tensor>).forward(this.fc1.forward(hidden_states));
+
+            var constructInfo = this.activation_fn.GetConstructors().FirstOrDefault();
+            var parameters = constructInfo.GetParameters();
+            var callingParameters = new List<object>();
+
+            foreach(var parameter in parameters)
+            {
+                callingParameters.Add(parameter.DefaultValue);
+            }
+
+            var instance = Activator.CreateInstance(this.activation_fn, callingParameters.ToArray());
+
+            var methodInfo = MethodHelper.GetMethod(this.activation_fn, "forward");            
+
+            hidden_states = MethodHelper.Invoke(methodInfo, instance, new Dictionary<string, dynamic>() { { "input", this.fc1.forward(hidden_states) } }) as torch.Tensor;
             hidden_states = nn.functional.dropout(hidden_states, p: this.activation_dropout, training: this.training);
             hidden_states = this.fc2.forward(hidden_states);
             hidden_states = nn.functional.dropout(hidden_states, p: this.dropout, training: this.training);

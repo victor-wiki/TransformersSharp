@@ -63,15 +63,15 @@ namespace TransformersSharp.models.whisper
 
             this.registerComponents();
 
-            // Initialize weights and apply final processing;
-            bool prevent_post_init = kwargs != null && kwargs.get<bool>("prevent_post_init", false);
+            //// Initialize weights and apply final processing; ////xxxx
+            //bool prevent_post_init = kwargs != null && kwargs.get<bool>("prevent_post_init", false);
 
-            if (!prevent_post_init)
-            {
-                bool no_tie_weights = kwargs != null && kwargs.get<bool>("no_tie_weights", false);
+            //if (!prevent_post_init)
+            //{
+            //    bool no_tie_weights = kwargs != null && kwargs.get<bool>("no_tie_weights", false);
 
-                this.post_init(no_tie_weights);
-            }
+            //    this.post_init(no_tie_weights);
+            //}
         }
 
         internal void _freeze_parameters()

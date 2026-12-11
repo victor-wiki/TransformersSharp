@@ -31,7 +31,6 @@ namespace TransformersSharp.tokenization_utils
         private bool? _add_bos_token = null;
         private bool? _add_eos_token = null;
         private bool? _should_update_post_processor = null;
-        protected Tokenizer _tokenizer { get; set; }
         protected List<dynamic> args { get; set; }
 
         public override Dictionary<string, string> vocab_files_names { get; } = tokenization_utils_tokenizers.VOCAB_FILES_NAMES;
@@ -40,9 +39,9 @@ namespace TransformersSharp.tokenization_utils
         public bool? add_prefix_space { get; set; }
         public bool add_bos_token { get; set; }
         public bool add_eos_token { get; set; }
-        public int unk_token_id { get { return this.__getattr__(nameof(unk_token_id)); } set { this.__setattr__(nameof(unk_token_id), value); } }
-        public Dictionary<int, AddedToken> added_tokens_decoder => this._tokenizer.get_added_tokens_decoder();
-        public Dictionary<string, int> added_tokens_encoder => this.added_tokens_decoder.OrderBy(item => item.Key).ToDictionary(item => item.Value.content, item => item.Key);
+        public int? unk_token_id { get { return this.__getattr__(nameof(unk_token_id)); } set { this.__setattr__(nameof(unk_token_id), value); } }
+        public Dictionary<int, AddedToken> added_tokens_decoder => this._tokenizer?.get_added_tokens_decoder();
+        public Dictionary<string, int> added_tokens_encoder => this.added_tokens_decoder?.OrderBy(item => item.Key)?.ToDictionary(item => item.Value.content, item => item.Key);
 
         public TokenizersBackend(List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null) : base(kwargs)
         {
@@ -65,9 +64,9 @@ namespace TransformersSharp.tokenization_utils
             var fast_tokenizer_file = kwargs.pop("tokenizer_file", null);
 
             // Note: added_tokens_decoder is NOT popped - it's passed to super().__init__() for processing
-            Dictionary<string,AddedToken> added_tokens_decoder = 
-                (kwargs.GetValueOrDefault("added_tokens_decoder", new Dictionary<string, dynamic>()) as Dictionary<string,dynamic>)
-                .ToDictionary(item=>item.Key, item=>item.Value as AddedToken);
+            Dictionary<string, AddedToken> added_tokens_decoder =
+                (kwargs.GetValueOrDefault("added_tokens_decoder", new Dictionary<string, dynamic>()) as Dictionary<string, dynamic>)
+                .ToDictionary(item => item.Key, item => item.Value as AddedToken);
 
             // Store add_prefix_space before super().__init__() to ensure it's not overridden
             var add_prefix_space = kwargs.get<bool?>("add_prefix_space", null);
@@ -211,7 +210,7 @@ namespace TransformersSharp.tokenization_utils
                     continue;
                 }
 
-                if (!encoder.Contains(special_token_value.ToString()) && !tokens_to_add.Any(item=>item.content == special_token_value.content))
+                if (!encoder.Contains(special_token_value.ToString()) && !tokens_to_add.Any(item => item.content == special_token_value.content))
                 {
                     tokens_to_add.Add(special_token_value);
                 }
@@ -813,11 +812,16 @@ namespace TransformersSharp.tokenization_utils
 
         protected override int _convert_token_to_id_with_added_voc(string token)
         {
+            if (this._tokenizer is null)
+            {
+                return 0;
+            }
+
             var index = this._tokenizer.token_to_id(token);
 
             if (index is null)
             {
-                return this.unk_token_id;
+                return this.unk_token_id ?? 0;
             }
 
             return index.Value;
@@ -835,9 +839,15 @@ namespace TransformersSharp.tokenization_utils
 
         public override List<string> convert_ids_to_tokens(List<int> ids, bool skip_special_tokens = false)
         {
+            var tokens = new List<string>();
+
+            if (this._tokenizer is null)
+            {
+                return tokens;
+            }
+
             // this.all_special_ids is an @property which may be slow, so only compute it once before the loop
             var ids_to_skip = skip_special_tokens ? this.all_special_ids.ToHashSet() : [];
-            var tokens = new List<string>();
 
             foreach (var index in ids)
             {
@@ -850,7 +860,7 @@ namespace TransformersSharp.tokenization_utils
             }
 
             return tokens;
-        }     
+        }
     }
 }
 

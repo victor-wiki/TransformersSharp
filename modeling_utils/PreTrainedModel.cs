@@ -5,7 +5,6 @@ using NumSharp;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using TorchSharp;
 using TorchSharp.Modules;
@@ -18,7 +17,6 @@ using TransformersSharp.generation.configuration_utils;
 using TransformersSharp.generation.utils;
 using TransformersSharp.integrations;
 using TransformersSharp.Model;
-using TransformersSharp.models.whisper;
 using TransformersSharp.quantizers;
 using TransformersSharp.torch_utils;
 using TransformersSharp.typing;
@@ -101,7 +99,6 @@ namespace TransformersSharp.modeling_utils
 
         public Func<nn.Module, Action<nn.Module, bool>, bool, nn.Module> smart_apply = null;
         public Dictionary<string, dynamic> hf_device_map { get; set; }
-        public GenerationConfig generation_config { get; set; }
         public virtual GenerationMixin generationMixin { get; set; }
 
         /// <summary>
@@ -144,19 +141,6 @@ namespace TransformersSharp.modeling_utils
             // Check the experts implementation is supported, or set it if not yet set (on the internal attr, to avoid
             // setting it recursively)
             this.config.experts_implementation_internal = this._check_and_adjust_experts_implementation(this.config.experts_implementation);
-
-            if (this.can_generate())
-            {
-                // `from_model_config` is a legacy behavior -- we shouldn't set generation flags in the model config
-                try
-                {
-                    this.generation_config = GenerationConfig.from_model_config(config); ////????
-                }
-                catch (Exception ex)
-                {
-                    this.generation_config = new GenerationConfig();
-                }
-            }
         }
 
         public virtual void registerComponents()
@@ -169,6 +153,19 @@ namespace TransformersSharp.modeling_utils
             // Attach the different parallel plans and tied weight keys to the top-most model, so that everything is
             // easily available.
             // this.init_parallel_plans(); ////to do
+
+            if (this.can_generate())
+            {
+                // `from_model_config` is a legacy behavior -- we shouldn't set generation flags in the model config
+                try
+                {
+                    this.generationMixin.generation_config = GenerationConfig.from_model_config(config); ////????
+                }
+                catch (Exception ex)
+                {
+                    this.generationMixin.generation_config = new GenerationConfig();
+                }
+            }
 
             // Current submodel should register its tied weights
             this.all_tied_weights_keys = this.get_expanded_tied_weights_keys(all_submodels: false);
@@ -687,7 +684,7 @@ namespace TransformersSharp.modeling_utils
             // custom generate function)
             if (model.can_generate(cls) && gguf_file is null)
             {
-                GenerativePreTrainedModel gmodel = new GenerativePreTrainedModel() { model = model, generation_config = model.generation_config };
+                GenerativePreTrainedModel gmodel = new GenerativePreTrainedModel() { model = model, generation_config = model.generationMixin.generation_config };
 
                 await model.generationMixin.adjust_generation_fn(
                     gmodel,
@@ -2505,7 +2502,7 @@ namespace TransformersSharp.modeling_utils
             }
 
             compile_config = compile_config ?? this._default_compile_config();
-            CompileConfig default_config = this.generation_config.getattr<dynamic>("compile_config", null) ?? this._default_compile_config();
+            CompileConfig default_config = this.generationMixin.generation_config.getattr<dynamic>("compile_config", null) ?? this._default_compile_config();
 
             var _compiled_call_fn = MethodHelper.GetMethod(this.GetType(), "_compiled_call");
 
@@ -2571,13 +2568,13 @@ namespace TransformersSharp.modeling_utils
                 }
             }
 
-            if (this.base_model != this && (this.base_model as object).hasattr("get_encoder"))
+            if (this.base_model != this && MethodHelper.GetMethod(this.base_model.GetType(), "get_encoder") != null)
             {
                 var base_encoder = this.base_model.get_encoder(modality: modality);
 
                 // Base model will always have attr `get_encoder` if inherited from `PreTrainedModel`
                 // But it doesn't mean that the model has an encoder module, and we need to return `this`
-                if (base_encoder != this.base_model)
+                if (base_encoder.GetType() != this.base_model.GetType())
                 {
                     return base_encoder;
                 }
