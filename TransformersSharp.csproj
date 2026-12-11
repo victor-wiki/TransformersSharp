@@ -25,6 +25,8 @@
     <PackageReference Include="Tiktoken" Version="3.1.5" />
     <PackageReference Include="victor-wiki.HuggingFaceHubSharp" Version="1.0.0" />
     <PackageReference Include="victor-wiki.PhonemizerSharp" Version="1.0.1" />
+    <PackageReference Include="victor-wiki.PyException" Version="1.0.1" />
+    <PackageReference Include="victor-wiki.TokenizersSharp" Version="1.0.0" />
     <PackageReference Include="victor-wiki.TorchSharp" Version="1.0.1" />
     <PackageReference Include="victor-wiki.TorchSharpUtility" Version="1.0.0" />
   </ItemGroup>
