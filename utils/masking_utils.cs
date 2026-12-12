@@ -70,7 +70,7 @@ namespace TransformersSharp.utils
         {
             int? layer_idx = null;
 
-            if (past_key_values is not null && past_key_values.hasattr("is_sliding") && past_key_values.is_sliding.Contains(false))
+            if (past_key_values is not null && (past_key_values as object).hasattr("is_sliding") && past_key_values.is_sliding.Contains(false))
             {
                 layer_idx = past_key_values.is_sliding.index(false);
             }
@@ -905,7 +905,7 @@ namespace TransformersSharp.utils
             // Move the mask to correct device, and potentially switch dtype for efficiency
             if (attention_mask is not null && attention_mask.ndim == 2)
             {
-                attention_mask = attention_mask.to(device: inputs_embeds.device, dtype: torch.@bool);
+                attention_mask = (attention_mask as torch.Tensor).to(device: inputs_embeds.device).to_type(ScalarType.Bool);
             }
 
             var q_length = inputs_embeds.shape[1];

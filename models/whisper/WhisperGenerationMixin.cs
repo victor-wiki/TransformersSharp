@@ -636,28 +636,7 @@ namespace TransformersSharp.models.whisper
                                             bool is_shortform, long batch_size, torch.Tensor attention_mask,
                                             Dictionary<string, dynamic> kwargs = null)
         {
-            Dictionary<string, dynamic> dict = new Dictionary<string, dynamic>();
-
-            foreach(var arg in kwargs)
-            {
-                if(arg.Value is torch.Tensor or NDArray or IEnumerable<torch.Tensor> or IEnumerable<NDArray>)
-                {
-                    dict.Add(arg.Key, arg.Value);
-                }
-                else
-                {
-                    try
-                    {
-                        dict.Add(arg.Key, ObjectHelper.Clone(arg.Value));
-                    }
-                    catch (Exception ex)
-                    {
-                        dict.Add(arg.Key, arg.Value);
-                    }
-                }
-            }
-
-            kwargs = dict;
+            kwargs ??=new Dictionary<string, dynamic>();
 
             // 6.6 Batch generate current chunk
             var seek_sequence_list = Enumerable.Repeat<torch.Tensor>(null, (int)cur_bsz).ToList();
@@ -691,21 +670,7 @@ namespace TransformersSharp.models.whisper
              
                 foreach (var arg in kwargs)
                 {
-                    if (arg.Value is torch.Tensor or NDArray or IEnumerable<torch.Tensor> or IEnumerable<NDArray>)
-                    {
-                        dict_generate_kwargs.Add(arg.Key, arg.Value);
-                    }
-                    else
-                    {
-                        try
-                        {
-                            dict_generate_kwargs.Add(arg.Key, ObjectHelper.Clone(arg.Value));
-                        }
-                        catch (Exception ex)
-                        {
-                            dict_generate_kwargs.Add(arg.Key, arg.Value);
-                        }
-                    }
+                    dict_generate_kwargs.Add(arg.Key, arg.Value);
                 }
 
                 var generate_kwargs = dict_generate_kwargs;
@@ -741,7 +706,7 @@ namespace TransformersSharp.models.whisper
                 kwargs["suppress_tokens"] = generation_config.suppress_tokens;
                 kwargs["begin_suppress_tokens"] = generation_config.begin_suppress_tokens;
 
-                gmodel.config = this.config; ////????
+                gmodel.config = this.config; ////???? xxxx
 
                 var args = new Dictionary<string, dynamic>()
                 {
@@ -1715,8 +1680,8 @@ namespace TransformersSharp.models.whisper
             {
                 var prev_i = batch_idx_map[i];    
 
-                int start = seek[prev_i].shape.Length == 0 ? 0: seek[prev_i].ToScalar().ToInt32();
-                int end = start + seek_num_frames[prev_i].ToScalar().ToInt32();               
+                int start = seek[prev_i].shape.Length == 0 ? 0: (int)seek[prev_i].item<long>();
+                int end = start + (int)seek_num_frames[prev_i].item<long>();               
 
                 var segment_input_slice = input_features[i..(i + 1), TensorIndex.Colon, start..end];
 

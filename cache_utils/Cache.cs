@@ -13,7 +13,7 @@ namespace TransformersSharp.cache_utils
     /// </summary>
     public class Cache
     {
-        public List<dynamic> layers { get; set; }
+        public List<dynamic> layers { get; set; } = new List<dynamic>();
         public Type layer_class_to_replicate { get; set; }
         public bool offloading { get; set; }
         public bool only_non_sliding { get; set; }
@@ -349,15 +349,26 @@ namespace TransformersSharp.cache_utils
         /// Calling this function will activate past state recording, meaning that cache with fixed size such as a linear cache will
         /// wait for a call to `crop` before restricting the size of its cached states, in order to be able to retrieve previous full states.
         /// </summary>
-        public void activate_past_recording()
+        public virtual void activate_past_recording()
         {
-            foreach(var layer_idx in RangeHelper.GetRange(this.layers.Count))
+            foreach (var layer_idx in RangeHelper.GetRange(this.layers.Count))
             {
-                if(this.layers[layer_idx].hasattr("activate_past_recording"))
+                if (this.layers[layer_idx].hasattr("activate_past_recording"))
                 {
                     this.layers[layer_idx].activate_past_recording();
                 }
             }
+        }
+
+        /// <summary>
+        /// Reorder the cache for beam search
+        /// </summary>
+        public virtual void reorder_cache(torch.Tensor beam_idx)
+        {
+            foreach(var layer_idx in RangeHelper.GetRange(this.layers.Count))
+            {
+                this.layers[layer_idx].reorder_cache(beam_idx);
+            }    
         }
     }
 }

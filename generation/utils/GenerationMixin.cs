@@ -463,7 +463,6 @@ namespace TransformersSharp.generation.utils
             // TODO joao, manuel: remove this in v4.62.0
             if (deprecated_mode_repo is not null)
             {
-
                 kwargs["trust_remote_code"] = trust_remote_code;
                 kwargs.update(generation_mode_kwargs);
 
@@ -677,7 +676,6 @@ namespace TransformersSharp.generation.utils
             model_kwargs["use_cache"] = generation_config.use_cache;
 
             // 9. Call generation mode
-
             model_kwargs.update(generation_mode_kwargs);
 
             var args = new Dictionary<string, dynamic>()
@@ -687,9 +685,9 @@ namespace TransformersSharp.generation.utils
                 {"logits_processor" , prepared_logits_processor },
                 {"stopping_criteria" , prepared_stopping_criteria },
                 {"generation_config" , generation_config },
-                {"synced_gpus", generation_mode_kwargs.get<bool>("synced_gpus", false)},             
+                {"synced_gpus", generation_mode_kwargs.get<bool>("synced_gpus", false)},
                 {"model_kwargs", model_kwargs }
-            };            
+            };
 
             var result = MethodHelper.Invoke(decoding_method, this, args);
 
@@ -1578,7 +1576,7 @@ namespace TransformersSharp.generation.utils
                 return (input_ids, model_kwargs);
             }
 
-            Func<Dictionary<string, dynamic>, Dictionary<string, dynamic>> _expand_dict_for_generation = (dict_to_expand) =>
+            Func<dynamic, dynamic> _expand_dict_for_generation = (dict_to_expand) =>
             {
                 foreach (var key in dict_to_expand.Keys)
                 {
@@ -1605,7 +1603,7 @@ namespace TransformersSharp.generation.utils
                     throw new ValueError("If `is_encoder_decoder` is True, make sure that `encoder_outputs` is defined.");
                 }
 
-                model_kwargs["encoder_outputs"] = _expand_dict_for_generation((model_kwargs["encoder_outputs"] as BaseModelOutput).ToDictionary());
+                model_kwargs["encoder_outputs"] = _expand_dict_for_generation(model_kwargs["encoder_outputs"] as BaseModelOutput);
             }
 
             return (input_ids, model_kwargs);
@@ -2512,7 +2510,7 @@ namespace TransformersSharp.generation.utils
 
                     if (output_attentions == true)
                     {
-                        decoder_attentions.Add(gmodel.config.is_encoder_decoder ? outputs["decoder_attentions"] : outputs["attentions"]);
+                        decoder_attentions.AddRange(gmodel.config.is_encoder_decoder ? outputs["decoder_attentions"] : outputs["attentions"]); ////to do
 
                         if (gmodel.config.is_encoder_decoder)
                         {
@@ -2778,7 +2776,7 @@ namespace TransformersSharp.generation.utils
                 }
                 else
                 {
-                    var attention_mask_key = gmodel.config.is_encoder_decoder ? "decoder_attention_mask" : "attention_mask";
+                    var attention_mask_key = gmodel.model.config.is_encoder_decoder ? "decoder_attention_mask" : "attention_mask";
                     var attention_mask = model_kwargs.get<torch.Tensor>(attention_mask_key);
 
                     // In this case we need to slice - if it's smaller than the mask, only the new inputs were passed -> no need to do anything
@@ -2989,24 +2987,24 @@ namespace TransformersSharp.generation.utils
             var batch_size = (long)Math.Floor(batch_size_unflattened * 1.0 / num_beams.Value);
 
             // TODO (joao): standardize special cases
-            string typeName = gmodel.GetName();
+            string typeName = gmodel.model.GetType().Name;
             long vocab_size = 0;
 
             if (typeName == "MoshiDepthDecoder")
             {
-                vocab_size = gmodel.config.getattr<long>("audio_vocab_size");
+                vocab_size = gmodel.model.config.getattr<long>("audio_vocab_size");
             }
             else if (typeName == "ImageGPTForCausalImageModeling")
             {
-                //vocab_size = gmodel.get_output_embeddings().out_features; ////to do
+                //vocab_size = gmodel.model.get_output_embeddings().out_features; ////to do
             }
             else if (typeName == "BarkSemanticModel")
             {
-                vocab_size = gmodel.config.getattr<long>("output_vocab_size");
+                vocab_size = gmodel.model.config.getattr<long>("output_vocab_size");
             }
             else
             {
-                vocab_size = gmodel.config.get_text_config().vocab_size ?? 0;
+                vocab_size = gmodel.model.config.get_text_config().vocab_size ?? 0;
             }
 
             var decoder_prompt_len = cur_len;
@@ -3017,9 +3015,9 @@ namespace TransformersSharp.generation.utils
             // (as opposed to `num_beams`, or any number lower than K) so that we have at least `num_beams` sequences
             // non-finished to continue the live beam search, in case the top `num_beams` all select an EOS token.
             var n_eos_tokens = eos_token_id is not null ? eos_token_id.shape[0] : 0;
-            var beams_to_keep = Math.Max(2, 1 + n_eos_tokens) * num_beams;
+            long? beams_to_keep = Math.Max(2, 1 + n_eos_tokens) * num_beams;
 
-            var top_num_beam_mask = torch.cat([torch.ones([num_beams.Value], dtype: torch.@bool), torch.zeros([beams_to_keep - num_beams.Value], dtype: torch.@bool)], dim: 0)
+            var top_num_beam_mask = torch.cat([torch.ones([num_beams.Value], dtype: torch.@bool), torch.zeros([beams_to_keep.Value - num_beams.Value], dtype: torch.@bool)], dim: 0)
                                     .to(input_ids.device);
 
             // (joao) feature lost in the refactor. Probably won't implement, hurts readability with minimal gains (there
@@ -3046,12 +3044,12 @@ namespace TransformersSharp.generation.utils
             // if model is an encoder-decoder, retrieve encoder attention weights and hidden states
             if (return_dict_in_generate == true && gmodel.config.is_encoder_decoder)
             {
-                encoder_attentions = output_attentions == true 
-                    ? (model_kwargs["encoder_outputs"] as Dictionary<string,dynamic>).get<torch.Tensor>("attentions", null) 
+                encoder_attentions = output_attentions == true
+                    ? (model_kwargs["encoder_outputs"] as Dictionary<string, dynamic>).get<torch.Tensor>("attentions", null)
                     : null;
 
-                encoder_hidden_states =output_hidden_states == true 
-                    ? (model_kwargs["encoder_outputs"] as Dictionary<string,dynamic>).get<torch.Tensor>("hidden_states", null) 
+                encoder_hidden_states = output_hidden_states == true
+                    ? (model_kwargs["encoder_outputs"] as Dictionary<string, dynamic>).get<torch.Tensor>("hidden_states", null)
                     : null;
             }
 
@@ -3110,13 +3108,13 @@ namespace TransformersSharp.generation.utils
 
                     MethodInfo methodInfo = MethodHelper.GetMethod(gmodel.model.GetType(), "forward");
 
-                    model_outputs = MethodHelper.Invoke(MethodHelper.ConvertToDelegate(methodInfo, gmodel.model), model_inputs.ToDictionary(item => item.Key as dynamic, item => item.Value));
+                    model_outputs = MethodHelper.Invoke(methodInfo, gmodel.model, model_inputs);
                 }
 
                 prefill_consumed = true;
 
                 // synced_gpus: don't waste resources running the code we don't need; kwargs must be updated before skipping
-                model_kwargs =this._update_model_kwargs_for_generation(model_outputs, 
+                model_kwargs = this._update_model_kwargs_for_generation(model_outputs,
                     new ModelOutput(model_kwargs.ToOrdered()), is_encoder_decoder: gmodel.config.is_encoder_decoder).ToDictionary();
 
                 if (synced_gpus && this_peer_finished.item<bool>())
@@ -3125,7 +3123,7 @@ namespace TransformersSharp.generation.utils
                 }
 
                 // Copy is needed to avoid keeping a hanging ref
-                var logits = (model_outputs["logits"] as torch.Tensor)[TensorIndex.Colon, ^1, TensorIndex.Colon].to(copy: true/*, dtype: torch.float32*/, device: input_ids.device); ////to do
+                var logits = model_outputs.getattr<torch.Tensor>("logits")[TensorIndex.Colon, ^1, TensorIndex.Colon].to(copy: true/*, dtype: torch.float32*/, device: input_ids.device); ////to do
 
                 // b. Compute log probs -- get log probabilities from logits, process logits with processors (*e.g.*
                 // `temperature`, ...), and add new logprobs to existing running logprobs scores.
@@ -3148,21 +3146,21 @@ namespace TransformersSharp.generation.utils
                     if (output_attentions == true)
                     {
                         decoder_attentions = EnumerableHelper.Concat(decoder_attentions,
-                            [gmodel.config.is_encoder_decoder ? model_outputs["decoder_attentions"] as torch.Tensor : model_outputs["attentions"] as torch.Tensor]); ////to do
+                            gmodel.config.is_encoder_decoder ? model_outputs.getattr<List<torch.Tensor>>("decoder_attentions")
+                            : model_outputs["attentions"] as List<torch.Tensor>); ////to do
 
                         if (gmodel.config.is_encoder_decoder)
                         {
-                            cross_attentions = EnumerableHelper.Concat(cross_attentions, [model_outputs["cross_attentions"] as torch.Tensor]);
+                            cross_attentions = EnumerableHelper.Concat(cross_attentions, model_outputs.getattr<List<torch.Tensor>>("cross_attentions"));
                         }
                     }
 
                     if (output_hidden_states == true)
                     {
                         decoder_hidden_states = EnumerableHelper.Concat(decoder_hidden_states,
-                            [gmodel.config.is_encoder_decoder ? model_outputs["decoder_hidden_states"] as torch.Tensor : model_outputs["hidden_states"] as torch.Tensor]);
+                            gmodel.config.is_encoder_decoder ? model_outputs.getattr<List<torch.Tensor>>("decoder_hidden_states")
+                            : model_outputs.getattr<List<torch.Tensor>>("hidden_states"));
                     }
-
-
                 }
 
                 // This is needed to properly delete logits which may be very large for first iteration
@@ -3198,7 +3196,7 @@ namespace TransformersSharp.generation.utils
                        all_scores
                     );
 
-                next_token_hits_stopping_criteria = this._unflatten_beam_dim(next_token_hits_stopping_criteria, batch_size, beams_to_keep);
+                next_token_hits_stopping_criteria = this._unflatten_beam_dim(next_token_hits_stopping_criteria, batch_size, beams_to_keep ?? 0);
 
                 // e. Get the non-finished running `num_beams` sequences for the next generation step
                 result = this._get_running_beams_for_next_iteration(
@@ -3248,19 +3246,18 @@ namespace TransformersSharp.generation.utils
                     var cache_key = generation_utils.ALL_CACHE_NAMES.FirstOrDefault(cache_key => model_kwargs.ContainsKey(cache_key));
                     var beam_idx = this._flatten_beam_dim(running_beam_indices[TensorIndex.Ellipsis, cur_len - decoder_prompt_len]);
 
-                    if (gmodel.hasattr("_reorder_cache"))
+                    if (gmodel.model.hasattr("_reorder_cache"))
                     {
-                        //model_kwargs[cache_key] = gmodel._reorder_cache(model_kwargs[cache_key], beam_idx); ////to do
+                        //model_kwargs[cache_key] = gmodel.model._reorder_cache(model_kwargs[cache_key], beam_idx); ////to do
                     }
-                    else if (model_kwargs[cache_key].hasattr("reorder_cache"))
+                    else if (MethodHelper.GetMethod(model_kwargs[cache_key].GetType(), "reorder_cache") != null)
                     {
-                        model_kwargs[cache_key].reorder_cache(beam_idx);
+                        (model_kwargs[cache_key] as Cache).reorder_cache(beam_idx);
                     }
                     else
                     {
                         throw new ValueError($"{gmodel.GetName()} cannot use beam search with a cache currently, as the cache cannot be reordered");
                     }
-
                 }
 
                 cur_len = cur_len + 1;
@@ -3277,12 +3274,12 @@ namespace TransformersSharp.generation.utils
                     length_penalty: length_penalty
                 );
 
-                this_peer_finished = -this._beam_search_has_unfinished_sequences(
+                this_peer_finished = ~(this._beam_search_has_unfinished_sequences(
                     is_early_stop_heuristic_unsatisfied,
                     is_sent_finished,
                     next_token_hits_stopping_criteria,
                     early_stopping
-                );
+                ));
             }
 
             // 5. prepare outputs
@@ -3300,9 +3297,9 @@ namespace TransformersSharp.generation.utils
             sequences = sequences[TensorIndex.Colon, ..(int)output_length];
             beam_indices = beam_indices[TensorIndex.Colon, ..(int)max_generated_length]; ;
 
-            if(return_dict_in_generate == true)
+            if (return_dict_in_generate == true)
             {
-                if(output_scores!=true)
+                if (output_scores != true)
                 {
                     beam_scores = null;
                 }
@@ -3316,7 +3313,7 @@ namespace TransformersSharp.generation.utils
                     cache = model_kwargs[cache_key];
                 }
 
-                if(gmodel.config.is_encoder_decoder)
+                if (gmodel.config.is_encoder_decoder)
                 {
                     return new GenerateBeamEncoderDecoderOutput()
                     {
@@ -3331,7 +3328,7 @@ namespace TransformersSharp.generation.utils
                         cross_attentions = cross_attentions,
                         decoder_hidden_states = decoder_hidden_states,
                         past_key_values = cache
-                    };          
+                    };
                 }
                 else
                 {
@@ -3345,7 +3342,7 @@ namespace TransformersSharp.generation.utils
                         attentions = decoder_attentions,
                         hidden_states = decoder_hidden_states,
                         past_key_values = cache
-                    };                 
+                    };
                 }
             }
             else
@@ -3406,7 +3403,7 @@ namespace TransformersSharp.generation.utils
         {
             long? best_hypothetical_length = 0;
 
-            if (early_stopping == "never" && length_penalty > 0.0)
+            if (early_stopping?.ToString() == "never" && length_penalty > 0.0)
             {
                 best_hypothetical_length = max_length - decoder_prompt_len;
             }
@@ -3532,9 +3529,17 @@ namespace TransformersSharp.generation.utils
         /// <param name="vocab_size"></param>
         /// <param name="batch_size"></param>
         /// <returns></returns>
-        private (torch.Tensor, torch.Tensor, torch.Tensor) _get_top_k_continuations(torch.Tensor accumulated_log_probs, torch.Tensor running_sequences,
-                                                            torch.Tensor running_beam_indices, long cur_len, long decoder_prompt_len,
-                                                            bool? do_sample, int beams_to_keep, long? num_beams, long vocab_size, long batch_size)
+        private (torch.Tensor, torch.Tensor, torch.Tensor) _get_top_k_continuations(
+                torch.Tensor accumulated_log_probs,
+                torch.Tensor running_sequences,
+                torch.Tensor running_beam_indices,
+                long cur_len,
+                long decoder_prompt_len,
+                bool? do_sample,
+                long? beams_to_keep,
+                long? num_beams,
+                long vocab_size,
+                long batch_size)
         {
             // Gather the top K scores from _all_ beams.
             torch.Tensor topk_indices = null;
@@ -3542,17 +3547,17 @@ namespace TransformersSharp.generation.utils
 
             if (do_sample == true)
             {
-                topk_indices = torch.multinomial(nn.functional.softmax(accumulated_log_probs, dim: -1), num_samples: beams_to_keep);
+                topk_indices = torch.multinomial(nn.functional.softmax(accumulated_log_probs, dim: -1), num_samples: beams_to_keep ?? 0);
 
                 topk_log_probs = torch.gather(input: accumulated_log_probs, dim: 1, index: topk_indices);
             }
             else
             {
-                (topk_log_probs, topk_indices) = torch.topk(accumulated_log_probs, k: beams_to_keep);
+                (topk_log_probs, topk_indices) = torch.topk(accumulated_log_probs, k: (int)beams_to_keep);
             }
 
             // Gather K top beams, recover the beam index by floor division and token id by modulo division
-            var topk_current_beam_indices = torch.floor(topk_indices / vocab_size);
+            var topk_current_beam_indices = torch.floor(topk_indices / vocab_size).to_type(ScalarType.Int64);
             var topk_running_beam_indices = this._gather_beams(running_beam_indices, topk_current_beam_indices);
             var topk_running_sequences = this._gather_beams(running_sequences, topk_current_beam_indices);
             var topk_ids = topk_indices % vocab_size;

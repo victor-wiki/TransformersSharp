@@ -117,17 +117,15 @@ namespace TransformersSharp.models.whisper
                                           bool? use_cache = null, 
                                           Dictionary<string, dynamic> kwargs = null)
         {
-            BaseModelOutput output = null;
-
             if (encoder_outputs is null)
             {
                 input_features = this._mask_input_features(input_features, attention_mask: attention_mask);
 
-                output = this.encoder.forward(input_features, kwargs: kwargs);
+                encoder_outputs = this.encoder.forward(input_features, kwargs: kwargs);
             }
             else if (!(encoder_outputs is BaseModelOutput)) ////to do
             {
-                //output = new BaseModelOutput()
+                //encoder_outputs = new BaseModelOutput()
                 //{
                 //    last_hidden_state = encoder_outputs[0],
                 //    hidden_states = encoder_outputs.shape[0] > 1 ? new List<torch.Tensor>() { encoder_outputs[1] } : null,
@@ -139,7 +137,7 @@ namespace TransformersSharp.models.whisper
             var decoder_outputs = this.decoder.forward(
                     input_ids: decoder_input_ids,
                     attention_mask: decoder_attention_mask,
-                    encoder_hidden_states: output.last_hidden_state,
+                    encoder_hidden_states: encoder_outputs.last_hidden_state,
                     past_key_values: past_key_values,
                     inputs_embeds: decoder_inputs_embeds,
                     position_ids: decoder_position_ids,
@@ -154,9 +152,9 @@ namespace TransformersSharp.models.whisper
                 decoder_hidden_states = decoder_outputs.hidden_states,
                 decoder_attentions = decoder_outputs.attentions,
                 cross_attentions = decoder_outputs.cross_attentions,
-                encoder_last_hidden_state = output.last_hidden_state, //// to do
-                encoder_hidden_states = output.hidden_states,
-                encoder_attentions = output.attentions
+                encoder_last_hidden_state = encoder_outputs.last_hidden_state, //// to do
+                encoder_hidden_states = encoder_outputs.hidden_states,
+                encoder_attentions = encoder_outputs.attentions
             };
         }
     }

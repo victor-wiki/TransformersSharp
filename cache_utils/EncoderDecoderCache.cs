@@ -146,7 +146,7 @@ namespace TransformersSharp.cache_utils
 
             this.is_updated = new Dictionary<int, bool>();
 
-            foreach(var layer_idx in RangeHelper.GetRange(this.cross_attention_cache.__len__()))
+            foreach (var layer_idx in RangeHelper.GetRange(this.cross_attention_cache.__len__()))
             {
                 this.is_updated[layer_idx] = (bool)(this.cross_attention_cache.get_seq_length(layer_idx) > 0);
             }
@@ -155,12 +155,12 @@ namespace TransformersSharp.cache_utils
         public long get_max_length(int? layer_idx = null)
         {
             // For DynamicCache, where the layers are created at runtime
-            if(layer_idx is not null && layer_idx >= this.layers.Count)
+            if (layer_idx is not null && layer_idx >= this.layers.Count)
             {
                 return -1;
             }
 
-            if(layer_idx is null)
+            if (layer_idx is null)
             {
                 return this.layers.Select(layer => layer.get_max_length()).Max();
             }
@@ -180,9 +180,19 @@ namespace TransformersSharp.cache_utils
             return this.self_attention_cache.get_seq_length(layer_idx);
         }
 
-        public void activate_past_recording()
+        public override void activate_past_recording()
         {
             this.self_attention_cache.activate_past_recording();
+        }
+
+        /// <summary>
+        /// Reorders the cache for beam search, given the selected beam indices.
+        /// </summary>
+        /// <param name="beam_idx"></param>
+        public override void reorder_cache(torch.Tensor beam_idx)
+        {
+            this.self_attention_cache.reorder_cache(beam_idx);
+            this.cross_attention_cache.reorder_cache(beam_idx);
         }
     }
 }
