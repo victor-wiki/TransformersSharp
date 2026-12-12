@@ -138,6 +138,10 @@ namespace TransformersSharp.generation.utils
         public virtual Dictionary<string, dynamic> prepare_inputs_for_generation(GenerativePreTrainedModel gmodel, torch.Tensor input_ids, long? next_sequence_length = null, Cache past_key_values = null,
             torch.Tensor attention_mask = null, torch.Tensor inputs_embeds = null, bool? is_first_iteration = false, ModelOutput kwargs = null)
         {
+            kwargs ??= new ModelOutput();
+
+            past_key_values ??= kwargs.get<Cache>("past_key_values", null);
+
             // Instantiate output
             var model_inputs = new Dictionary<string, dynamic>();
 
@@ -203,7 +207,7 @@ namespace TransformersSharp.generation.utils
             var attention_mask_key = gmodel.config.is_encoder_decoder ? "decoder_attention_mask" : "attention_mask";
             attention_mask = gmodel.config.is_encoder_decoder ? kwargs.pop<torch.Tensor>("decoder_attention_mask", null) : attention_mask;
 
-            if (past_key_values.is_compileable && attention_mask is not null && attention_mask.ndim == 2)
+            if (past_key_values?.is_compileable == true && attention_mask is not null && attention_mask.ndim == 2)
             {
                 var args = new Dictionary<string, dynamic>()
                 {
@@ -640,7 +644,7 @@ namespace TransformersSharp.generation.utils
 
             this._prepare_cache_for_generation(gmodel, generation_config, generation_mode, batch_size, max_cache_length, model_kwargs);
 
-            if (gmodel.device.type != input_ids.device.type)
+            if (gmodel.model.device.type != input_ids.device.type)
             {
                 LogHelper.LogWarnning("You are calling .generate() with the `input_ids` being on a device type different" +
                                       $" than your model's device. `input_ids` is on {input_ids.device.type}, whereas the model" +
@@ -673,18 +677,21 @@ namespace TransformersSharp.generation.utils
             model_kwargs["use_cache"] = generation_config.use_cache;
 
             // 9. Call generation mode
-            var args = new Dictionary<dynamic, dynamic>()
+
+            model_kwargs.update(generation_mode_kwargs);
+
+            var args = new Dictionary<string, dynamic>()
             {
                 {"gmodel", gmodel },
                 {"input_ids", input_ids},
                 {"logits_processor" , prepared_logits_processor },
                 {"stopping_criteria" , prepared_stopping_criteria },
                 {"generation_config" , generation_config },
-                {"generation_mode_kwargs",generation_mode_kwargs },
+                {"synced_gpus", generation_mode_kwargs.get<bool>("synced_gpus", false)},             
                 {"model_kwargs", model_kwargs }
-            };
+            };            
 
-            var result = MethodHelper.Invoke(MethodHelper.ConvertToDelegate(decoding_method, this), args);
+            var result = MethodHelper.Invoke(decoding_method, this, args);
 
             return result;
         }
@@ -998,11 +1005,11 @@ namespace TransformersSharp.generation.utils
 
             if (default_list is LogitsProcessorList)
             {
-                final_list = instance as List<LogitsProcessor>;
+                final_list = instance as LogitsProcessorList;
             }
             else if (default_list is StoppingCriteriaList)
             {
-                final_list = instance as List<StoppingCriteria>;
+                final_list = instance as StoppingCriteriaList;
             }
 
             foreach (var @default in default_list)
@@ -1371,7 +1378,7 @@ namespace TransformersSharp.generation.utils
         /// <returns></returns>
         private bool _supports_logits_to_keep(GenerativePreTrainedModel gmodel)
         {
-            return MethodHelper.GetMethodParameterNames(gmodel.GetType(), "forword").Contains("logits_to_keep");
+            return MethodHelper.GetMethodParameterNames(gmodel.model.GetType(), "forward").Contains("logits_to_keep");
         }
 
         /// <summary>
@@ -1740,9 +1747,11 @@ namespace TransformersSharp.generation.utils
                 }
 
                 dict.Add(name, value);
-            }  
-            
-            model_kwargs["encoder_outputs"] = MethodHelper.Invoke(methodInfo, encoder, dict);
+            }
+
+            dict["kwargs"] = encoder_kwargs;
+
+            model_kwargs["encoder_outputs"] = MethodHelper.Invoke(methodInfo, encoder, dict) as BaseModelOutput;
 
             return model_kwargs;
         }
@@ -1775,7 +1784,7 @@ namespace TransformersSharp.generation.utils
             }
             else
             {
-                var past_length = 0;
+                var past_length = 0l;
                 var cache = model_kwargs.get<Cache>("past_key_values");
 
                 if (cache is not null)
@@ -2290,7 +2299,7 @@ namespace TransformersSharp.generation.utils
             // (custom entries are carried over).
             var global_defaults = GenerationConfig._get_default_generation_params();
 
-            generation_config.update(defaults_only: true, allow_custom_entries: true, kwargs: this.generation_config.to_dict());
+            generation_config.update(defaults_only: true, allow_custom_entries: true, kwargs: gmodel.model.generationMixin.generation_config.to_dict());
             generation_config.update(defaults_only: true, kwargs: global_defaults);
 
             // Finally, if there are any kwargs, update config with it -> highest priority at the end
@@ -2793,7 +2802,7 @@ namespace TransformersSharp.generation.utils
 
                 MethodInfo methodInfo = MethodHelper.GetMethod(gmodel.model.GetType(), "forward");
 
-                Dictionary<dynamic, dynamic> args = new Dictionary<dynamic, dynamic>();
+                var args = new Dictionary<string, dynamic>();
                 args["return_dict"] = true;
 
                 foreach (var item in model_inputs)
@@ -2801,7 +2810,7 @@ namespace TransformersSharp.generation.utils
                     args.Add(item.Key, item.Value);
                 }
 
-                return MethodHelper.Invoke(MethodHelper.ConvertToDelegate(methodInfo, gmodel.model), args);
+                return MethodHelper.Invoke(methodInfo, gmodel.model, args);
             }
             // Chunked prefill (for very large contexts)
             else
@@ -3037,15 +3046,19 @@ namespace TransformersSharp.generation.utils
             // if model is an encoder-decoder, retrieve encoder attention weights and hidden states
             if (return_dict_in_generate == true && gmodel.config.is_encoder_decoder)
             {
-                encoder_attentions = output_attentions == true ? model_kwargs["encoder_outputs"].get("attentions") : null;
+                encoder_attentions = output_attentions == true 
+                    ? (model_kwargs["encoder_outputs"] as Dictionary<string,dynamic>).get<torch.Tensor>("attentions", null) 
+                    : null;
 
-                encoder_hidden_states = output_hidden_states == true ? model_kwargs["encoder_outputs"].get("hidden_states") : null;
+                encoder_hidden_states =output_hidden_states == true 
+                    ? (model_kwargs["encoder_outputs"] as Dictionary<string,dynamic>).get<torch.Tensor>("hidden_states", null) 
+                    : null;
             }
 
             // 3. init running tensors and static-shaped placeholders
 
             // per batch, beam-item holding current token in loop and completed sequences
-            var output_fill_value = eos_token_id is not null ? pad_token_id ?? eos_token_id[0] : -1;
+            long output_fill_value = eos_token_id is not null ? (pad_token_id ?? eos_token_id[0] as torch.Tensor).item<long>() : -1;
 
             torch.Tensor running_sequences = torch.full(new long[] { batch_size, num_beams.Value, max_length.Value },
                     value: output_fill_value,

@@ -670,7 +670,8 @@ namespace TransformersSharp.pipelines.automatic_speech_recognition
 
                     generate_kwargs["gmodel"] = new GenerativePreTrainedModel()
                     {
-                        model = whisper                      
+                        model = whisper,
+                        device = this.device
                     };
 
                     var kwargs  = new Dictionary<string, dynamic>();

@@ -106,9 +106,16 @@ namespace TransformersSharp.models.whisper
             return input_features;
         }
 
-        public Seq2SeqModelOutput forward(torch.Tensor input_features = null, torch.Tensor attention_mask = null, torch.Tensor decoder_input_ids = null, torch.Tensor decoder_attention_mask = null,
-                               torch.Tensor encoder_outputs = null, Cache past_key_values = null, torch.Tensor decoder_inputs_embeds = null, torch.Tensor decoder_position_ids = null,
-                               bool? use_cache = null, Dictionary<string, dynamic> kwargs = null)
+        public Seq2SeqModelOutput forward(torch.Tensor input_features = null, 
+                                          torch.Tensor attention_mask = null, 
+                                          torch.Tensor decoder_input_ids = null, 
+                                          torch.Tensor decoder_attention_mask = null,
+                                          dynamic encoder_outputs = null, 
+                                          Cache past_key_values = null, 
+                                          torch.Tensor decoder_inputs_embeds = null, 
+                                          torch.Tensor decoder_position_ids = null,
+                                          bool? use_cache = null, 
+                                          Dictionary<string, dynamic> kwargs = null)
         {
             BaseModelOutput output = null;
 
@@ -118,14 +125,14 @@ namespace TransformersSharp.models.whisper
 
                 output = this.encoder.forward(input_features, kwargs: kwargs);
             }
-            else if (!(encoder_outputs is BaseModelOutput))
+            else if (!(encoder_outputs is BaseModelOutput)) ////to do
             {
-                output = new BaseModelOutput()
-                {
-                    last_hidden_state = encoder_outputs[0],
-                    hidden_states = encoder_outputs.shape[0] > 1 ? new List<torch.Tensor>() { encoder_outputs[1] } : null,
-                    attentions = encoder_outputs.shape[0] > 2 ? new List<torch.Tensor>() { encoder_outputs[2] } : null,
-                };
+                //output = new BaseModelOutput()
+                //{
+                //    last_hidden_state = encoder_outputs[0],
+                //    hidden_states = encoder_outputs.shape[0] > 1 ? new List<torch.Tensor>() { encoder_outputs[1] } : null,
+                //    attentions = encoder_outputs.shape[0] > 2 ? new List<torch.Tensor>() { encoder_outputs[2] } : null,
+                //};
             }
 
             // decoder outputs consists of (dec_features, past_key_values, dec_hidden, dec_attn)

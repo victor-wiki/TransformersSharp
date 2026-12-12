@@ -11,11 +11,11 @@ namespace TransformersSharp.models.whisper
         {
         }
 
-        public torch.Tensor forward(torch.Tensor input_ids, int past_key_values_length = 0, torch.Tensor position_ids = null)
+        public torch.Tensor forward(torch.Tensor input_ids, long past_key_values_length = 0, torch.Tensor position_ids = null)
         {
             if(position_ids is null)
             {
-                return this.weight[past_key_values_length..(int)(past_key_values_length + input_ids.shape[1])];
+                return this.weight[(int)past_key_values_length..(int)(past_key_values_length + input_ids.shape[1])];
             }
             else
             {

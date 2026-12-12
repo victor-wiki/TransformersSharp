@@ -131,7 +131,7 @@ namespace TransformersSharp.models.whisper
 
                 if(!to_drop)
                 {
-                    hidden_states = encoder_layer.forward(hidden_states, null, kwargs: kwargs.clone());
+                    hidden_states = encoder_layer.forward(hidden_states, null, kwargs: kwargs);
                 }
 
                 idx++;

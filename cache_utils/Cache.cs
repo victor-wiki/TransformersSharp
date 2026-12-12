@@ -201,7 +201,7 @@ namespace TransformersSharp.cache_utils
         /// </summary>
         /// <param name="layer_idx"></param>
         /// <returns></returns>
-        public virtual int get_seq_length(int layer_idx = 0)
+        public virtual long get_seq_length(int layer_idx = 0)
         {
             if (layer_idx >= this.layers.Count)
             {
@@ -244,7 +244,7 @@ namespace TransformersSharp.cache_utils
         /// </summary>
         /// <param name="layer_idx"></param>
         /// <returns></returns>
-        public int get_query_offset(int layer_idx = 0)
+        public long get_query_offset(int layer_idx = 0)
         {
             // It's simply equal to the length of the past states, except in very specific cases, see `MtpCache`
             return this.get_seq_length(layer_idx: layer_idx);

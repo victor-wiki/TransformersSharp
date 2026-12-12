@@ -54,13 +54,7 @@ namespace TransformersSharp.cache_utils
         {
             get
             {
-                // For DynamicCache dispatching the layers lazily (otherwise, all([]) is True)
-                if(this.layers.Count == 0)
-                {
-                    return false;
-                }
-
-                return this.layers.All(layer => layer.is_compileable);
+                return this.self_attention_cache.is_compileable;
             }
         }
 
@@ -181,7 +175,7 @@ namespace TransformersSharp.cache_utils
         /// </summary>
         /// <param name="layer_idx"></param>
         /// <returns></returns>
-        public override int get_seq_length(int layer_idx = 0)
+        public override long get_seq_length(int layer_idx = 0)
         {
             return this.self_attention_cache.get_seq_length(layer_idx);
         }
