@@ -25,7 +25,7 @@ namespace TransformersSharp.models.whisper
 
         public WhisperForConditionalGeneration(WhisperConfig config, List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null) : base(config, args, kwargs)
         {
-            this.model = new WhisperModel(config, kwargs: kwargs);
+            this.model = new WhisperModel(config, kwargs: kwargs);    
             this.generationMixin = new WhisperGenerationMixin(model, config);
             this.proj_out = nn.Linear(config.d_model, config.vocab_size.Value, hasBias: false);
             this.max_target_positions = config.max_target_positions;

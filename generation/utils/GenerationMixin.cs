@@ -2150,13 +2150,13 @@ namespace TransformersSharp.generation.utils
         private void _validate_model_kwargs(GenerativePreTrainedModel gmodel, Dictionary<string, dynamic> model_kwargs)
         {
             // Excludes arguments that are handled before calling any model function
-            if (gmodel.config.is_encoder_decoder)
-            {
-                foreach (var key in ArrayHelper.GetArray("decoder_input_ids"))
-                {
-                    model_kwargs.pop(key, null);
-                }
-            }
+            //if (gmodel.config.is_encoder_decoder) ////to do
+            //{
+            //    foreach (var key in ArrayHelper.GetArray("decoder_input_ids"))
+            //    {
+            //        model_kwargs.pop(key, null);
+            //    }
+            //}
 
             var unused_model_args = new List<string>();
 

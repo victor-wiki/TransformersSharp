@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using TransformersSharp.configuration_utils;
-using TransformersSharp.tokenization;
-using static Tensorboard.CostGraphDef.Types;
+﻿using TransformersSharp.configuration_utils;
 
 namespace TransformersSharp.models.whisper
 {

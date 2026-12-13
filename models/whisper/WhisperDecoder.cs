@@ -1,11 +1,11 @@
 ﻿using PyException.common;
-using SharpUtility.Extension;
 using SharpUtility.Helper;
 using TorchSharp;
 using TorchSharp.Modules;
 using TransformersSharp.cache_utils;
 using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
+using TransformersSharp.output_capturing;
 using static TorchSharp.torch;
 
 namespace TransformersSharp.models.whisper
@@ -15,14 +15,15 @@ namespace TransformersSharp.models.whisper
     /// </summary>
     public class WhisperDecoder : WhisperPreTrainedModel
     {
-        private Dictionary<string, dynamic> _can_record_outputs = new Dictionary<string, dynamic>() {
+        protected override Dictionary<string, dynamic> _can_record_outputs => new Dictionary<string, dynamic>() 
+        {
             {"hidden_states", typeof(WhisperDecoderLayer) },
             {"attentions", new OutputRecorder(){ target_class = typeof(WhisperAttention), index=1, layer_name="self_attn" } },
             {"cross_attentions", new OutputRecorder() {target_class =typeof(WhisperAttention), index=1, layer_name="encoder_attn" } },
         };
 
-        public string main_input_name => "input_ids";
-        public string[] input_modalities = ["text"];
+        public override string main_input_name => "input_ids";
+        public override string[] input_modalities => ["text"];
         public float dropout { get; set; }
         public float layerdrop { get; set; }
         public int? padding_idx { get; set; }

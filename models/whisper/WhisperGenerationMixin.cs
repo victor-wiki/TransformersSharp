@@ -2151,7 +2151,7 @@ namespace TransformersSharp.models.whisper
                 batch_size = encoder_outputs is BaseModelOutput ? encoder_outputs[0].shape[0] : encoder_outputs[0];
             }
 
-            generation_config = generation_config ?? this.generation_config;
+            generation_config = generation_config ?? gmodel.model.generationMixin.generation_config;
 
             var decoder_input_ids = torch.ones([batch_size, 1], device: this.model.device, dtype: torch.@long) * generation_config.decoder_start_token_id;
 

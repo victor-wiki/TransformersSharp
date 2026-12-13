@@ -1,15 +1,9 @@
 ﻿using SharpUtility.Helper;
-using System;
-using System.Collections.Generic;
-using System.Formats.Asn1;
-using System.Text;
 using TorchSharp;
 using TorchSharp.Modules;
 using TransformersSharp.activations;
 using TransformersSharp.cache_utils;
 using TransformersSharp.modeling_layers;
-using TransformersSharp.tokenization;
-using static Tensorboard.CostGraphDef.Types;
 using static TorchSharp.torch;
 
 namespace TransformersSharp.models.whisper

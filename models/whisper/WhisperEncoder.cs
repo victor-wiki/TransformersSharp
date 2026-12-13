@@ -1,10 +1,5 @@
 ﻿using PyException.common;
-using SharpUtility.Extension;
 using SharpUtility.Helper;
-using System;
-using System.Collections.Generic;
-using System.Text;
-using System.Text.RegularExpressions;
 using TorchSharp;
 using TorchSharp.Modules;
 using TransformersSharp.modeling_outputs;
@@ -19,13 +14,13 @@ namespace TransformersSharp.models.whisper
     public class WhisperEncoder : WhisperPreTrainedModel
     {
         private bool _requires_grad = false;
-        private Dictionary<string, dynamic> _can_record_outputs = new Dictionary<string, dynamic>()
+        protected override Dictionary<string, dynamic> _can_record_outputs => new Dictionary<string, dynamic>()
         {
             {"hidden_states", typeof(WhisperEncoderLayer) },
             {"attentions", typeof(WhisperAttention) }
         };
 
-        public string[] input_modalities = ["audio"];
+        public override string[] input_modalities => ["audio"];
         public float dropout { get; set; }
         public float layerdrop { get; set; }
         public int num_mel_bins { get; set; }
@@ -137,7 +132,7 @@ namespace TransformersSharp.models.whisper
                 idx++;
             }
 
-            hidden_states = this.layer_norm.forward(hidden_states);
+            hidden_states = this.layer_norm.forward(hidden_states);  
 
             return new BaseModelOutput() { last_hidden_state = hidden_states };
         }

@@ -1,5 +1,4 @@
-﻿using TorchSharp.Modules;
-using TransformersSharp.feature_extraction_utils;
+﻿using TransformersSharp.feature_extraction_utils;
 using TransformersSharp.processing_utils;
 using TransformersSharp.tokenization_utils;
 

@@ -1,11 +1,6 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Text;
-using TorchSharp;
-using TorchSharp.Modules;
+﻿using TorchSharp;
 using TransformersSharp.configuration_utils;
 using TransformersSharp.modeling_utils;
-using TransformersSharp.tokenization;
 using nn = TorchSharp.torch.nn;
 
 namespace TransformersSharp.models.whisper

@@ -35,7 +35,7 @@ namespace TransformersSharp.modeling_utils
     /// downloading and saving models as well as a few methods common to all models to:
     /// - resize the input embeddings
     /// </summary>
-    public class PreTrainedModel : nn.Module //,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
+    public class PreTrainedModel : nn.Module//,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
     {
         #region Fields & Properites
         private Dictionary<string, dynamic> kwargs = null;
@@ -60,7 +60,7 @@ namespace TransformersSharp.modeling_utils
         protected virtual bool _supports_sdpa { get; set; }
         protected virtual bool _supports_flash_attn { get; set; }
         protected virtual bool _supports_flex_attn { get; set; }
-        protected virtual Dictionary<string, dynamic> _can_record_outputs { get; } = null;
+        protected virtual Dictionary<string, dynamic> _can_record_outputs { get; }
         internal virtual HashSet<string> _no_split_modules { get; set; }
 
         public virtual PreTrainedConfig config { get; set; }
@@ -115,6 +115,7 @@ namespace TransformersSharp.modeling_utils
 
         public PreTrainedModel() : base(nameof(PreTrainedModel))
         {
+            
         }
 
         public PreTrainedModel(PreTrainedConfig config, List<dynamic> args = null, Dictionary<string, dynamic> kwargs = null) : base(nameof(PreTrainedModel))

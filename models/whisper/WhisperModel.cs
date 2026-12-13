@@ -1,5 +1,4 @@
-﻿using SharpUtility.Extension;
-using TorchSharp;
+﻿using TorchSharp;
 using TorchSharp.Modules;
 using TorchSharpUtility.Helper;
 using TransformersSharp.cache_utils;

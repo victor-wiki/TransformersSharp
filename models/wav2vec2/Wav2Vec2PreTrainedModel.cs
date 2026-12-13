@@ -6,6 +6,7 @@ using TorchSharp.Modules;
 using TransformersSharp.configuration_utils;
 using TransformersSharp.Model;
 using TransformersSharp.modeling_utils;
+using TransformersSharp.output_capturing;
 using static TorchSharp.torch;
 using ValueError = PyException.common.ValueError;
 
