@@ -3,14 +3,13 @@ using NumSharp;
 using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Reflection;
-using TokenizersSharp.core.preTokenizer;
 using TorchSharp;
-using TorchSharp.Modules;
 using TorchSharpUtility.Helper;
 using TransformersSharp.cache_utils;
 using TransformersSharp.configuration_utils;
 using TransformersSharp.distributed;
 using TransformersSharp.Extension;
+using TransformersSharp.feature_extraction_utils;
 using TransformersSharp.generation.configuration_utils;
 using TransformersSharp.generation.continuous_batching;
 using TransformersSharp.generation.logits_process;
@@ -20,16 +19,11 @@ using TransformersSharp.integrations;
 using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
 using TransformersSharp.modeling_utils;
-using TransformersSharp.models.whisper;
 using TransformersSharp.tokenization;
 using TransformersSharp.tokenization_utils;
 using TransformersSharp.typing;
 using TransformersSharp.utils;
-using static System.Net.Mime.MediaTypeNames;
-using static Tensorboard.CostGraphDef.Types;
-using static Tensorboard.TensorShapeProto.Types;
 using static TorchSharp.torch;
-using static TorchSharp.torch.optim.lr_scheduler.impl;
 using NotImplementedError = PyException.common.NotImplementedError;
 using ValueError = PyException.common.ValueError;
 
@@ -1715,14 +1709,14 @@ namespace TransformersSharp.generation.utils
 
             var encoder_kwargs = model_kwargs.Where(item => !irrelevant_prefix.Any(p => item.Key.StartsWith(p))).ToDictionary();
 
-            MethodInfo methodInfo = MethodHelper.GetMethod(encoder.GetType(), "forward");
+            MethodInfo methodInfo = MethodHelper.GetMethod(encoder.GetType(), "call");
             List<string> encoder_signature = MethodHelper.GetMethodParameterNames(methodInfo);
-            var encoder_accepts_wildcard = encoder_signature.Contains("kwargs") || encoder_signature.Contains("model_kwargs");
+            //var encoder_accepts_wildcard = encoder_signature.Contains("kwargs") || encoder_signature.Contains("model_kwargs"); ////xxxx
 
-            if (!encoder_accepts_wildcard)
-            {
-                encoder_kwargs = encoder_kwargs.Where(item => encoder_signature.Contains(item.Key)).ToDictionary();
-            }
+            //if (!encoder_accepts_wildcard)
+            //{
+            //    encoder_kwargs = encoder_kwargs.Where(item => encoder_signature.Contains(item.Key)).ToDictionary();
+            //}
 
             encoder_kwargs["output_attentions"] = generation_config.output_attentions;
             encoder_kwargs["output_hidden_states"] = generation_config.output_hidden_states;
@@ -1734,22 +1728,25 @@ namespace TransformersSharp.generation.utils
             var parameters = methodInfo.GetParameters();
             var dict = new Dictionary<string, dynamic>();
 
-            for (var i = 0; i < parameters.Length; i++)
+            ModelForwardInfo info = new ModelForwardInfo()
             {
-                var name = parameters[i].Name;
-                var value = parameters[i].DefaultValue;
+                input_features = encoder_kwargs["input_features"],
+                attention_mask = encoder_kwargs["attention_mask"]
+            };
 
-                if (encoder_kwargs.ContainsKey(name))
+            info.kwargs = new Dictionary<string, dynamic>();
+
+            foreach (var (key, value) in encoder_kwargs)
+            {
+                if (key != nameof(ModelForwardInfo.input_features) && key != nameof(ModelForwardInfo.attention_mask))
                 {
-                    value = encoder_kwargs[name];
+                    info.kwargs.Add(key, value);
                 }
-
-                dict.Add(name, value);
             }
 
-            dict["kwargs"] = encoder_kwargs;
+            //generic.merge_with_config_defaults(func); ////to do
 
-            model_kwargs["encoder_outputs"] = MethodHelper.Invoke(methodInfo, encoder, dict) as BaseModelOutput;
+            model_kwargs["encoder_outputs"] =  MethodHelper.Invoke(methodInfo, encoder, dict) as BaseModelOutput; //output_capturing.Utils.capture_outputs(methodInfo, encoder, info); ////to do
 
             return model_kwargs;
         }
@@ -2800,13 +2797,34 @@ namespace TransformersSharp.generation.utils
 
                 MethodInfo methodInfo = MethodHelper.GetMethod(gmodel.model.GetType(), "forward");
 
-                var args = new Dictionary<string, dynamic>();
-                args["return_dict"] = true;
-
-                foreach (var item in model_inputs)
+                ModelForwardInfo info = new ModelForwardInfo()
                 {
-                    args.Add(item.Key, item.Value);
-                }
+                    input_features = model_inputs.get<torch.Tensor>("input_features", null),
+                    attention_mask = model_inputs.get<torch.Tensor>("attention_mask", null),
+                    decoder_input_ids = model_inputs.get<torch.Tensor>("decoder_input_ids"),
+                    decoder_attention_mask = model_inputs.get<torch.Tensor>("decoder_attention_mask"),
+                    encoder_outputs = model_inputs.get<dynamic>("encoder_outputs"),
+                    past_key_values = model_inputs.get<Cache>("past_key_values", null),
+                    decoder_inputs_embeds = model_inputs.get<torch.Tensor>("decoder_inputs_embeds", null),
+                    decoder_position_ids = model_inputs.get<torch.Tensor>("decoder_position_ids", null),
+                    labels = model_inputs.get<torch.Tensor>("labels", null),
+                    use_cache = model_inputs.get<bool?>("use_cache", null)
+                };
+
+                info.kwargs = new Dictionary<string, dynamic>()
+                {
+                    {"return_dict", true },
+                    {"output_attentions", model_inputs.get<bool>("output_attentions", false) },
+                    {"return_segments", model_inputs.get<bool>("return_segments", false) },
+                    {"synced_gpus", model_inputs.get<bool>("synced_gpus", false)},
+                    {"LocalModelDatFilePath", model_inputs.get<string>("LocalModelDatFilePath")},
+                    {"feature_extractor", model_inputs.get<FeatureExtractionMixin>("feature_extractor")},
+                    {"generation_config", model_inputs.get<GenerationConfig>("generation_config") },
+                    {"gmodel", model_inputs.get<GenerativePreTrainedModel>("gmodel") },
+                    {"encoder_outputs", model_inputs.get<BaseModelOutput>("encoder_outputs") }
+                };
+
+                var args = new Dictionary<string, dynamic>() { { "input", info } };               
 
                 return MethodHelper.Invoke(methodInfo, gmodel.model, args);
             }
@@ -3108,7 +3126,34 @@ namespace TransformersSharp.generation.utils
 
                     MethodInfo methodInfo = MethodHelper.GetMethod(gmodel.model.GetType(), "forward");
 
-                    model_outputs = MethodHelper.Invoke(methodInfo, gmodel.model, model_inputs);
+                    ModelForwardInfo info = new ModelForwardInfo()
+                    {
+                        input_features = model_inputs.get<torch.Tensor>("input_features", null),
+                        attention_mask = model_inputs.get<torch.Tensor>("attention_mask", null),
+                        decoder_input_ids = model_inputs.get<torch.Tensor>("decoder_input_ids"),
+                        decoder_attention_mask = model_inputs.get<torch.Tensor>("decoder_attention_mask"),
+                        encoder_outputs = model_inputs.get<dynamic>("encoder_outputs"),
+                        past_key_values = model_inputs.get<Cache>("past_key_values", null),
+                        decoder_inputs_embeds = model_inputs.get<torch.Tensor>("decoder_inputs_embeds", null),
+                        decoder_position_ids = model_inputs.get<torch.Tensor>("decoder_position_ids", null),
+                        labels = model_inputs.get<torch.Tensor>("labels", null),
+                        use_cache = model_inputs.get<bool?>("use_cache", null)
+                    };
+
+                    info.kwargs = new Dictionary<string, dynamic>()
+                    {
+                        {"return_dict", true },
+                        {"output_attentions", model_inputs.get<bool>("output_attentions", false) },
+                        {"return_segments", model_inputs.get<bool>("return_segments", false) },
+                        {"synced_gpus", model_inputs.get<bool>("synced_gpus", false)},
+                        {"LocalModelDatFilePath", model_inputs.get<string>("LocalModelDatFilePath")},
+                        {"feature_extractor", model_inputs.get<FeatureExtractionMixin>("feature_extractor")},
+                        {"generation_config", model_inputs.get<GenerationConfig>("generation_config") },
+                        {"gmodel", model_inputs.get<GenerativePreTrainedModel>("gmodel") },
+                        {"encoder_outputs", model_inputs.get<BaseModelOutput>("encoder_outputs") }
+                    };
+
+                    model_outputs = MethodHelper.Invoke(methodInfo, gmodel.model, new Dictionary<string, dynamic>() { { "input", info } });
                 }
 
                 prefill_consumed = true;
@@ -3210,7 +3255,6 @@ namespace TransformersSharp.generation.utils
                 running_sequences = result.Item1;
                 running_beam_scores = result.Item2;
                 running_beam_indices = result.Item3;
-
 
                 // f. Update the completed beams if a new high score in a finished sequence is found
                 result = this._update_finished_beams(

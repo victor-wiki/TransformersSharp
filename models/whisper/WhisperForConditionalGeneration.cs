@@ -4,7 +4,9 @@ using TorchSharp;
 using TorchSharp.Modules;
 using TransformersSharp.cache_utils;
 using TransformersSharp.generation.utils;
+using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
+using TransformersSharp.utils;
 using static TorchSharp.torch;
 
 namespace TransformersSharp.models.whisper
@@ -63,12 +65,21 @@ namespace TransformersSharp.models.whisper
                 input_ids: input_ids, past_key_values: past_key_values, attention_mask: attention_mask, kwargs: new ModelOutput(kwargs.ToOrdered()));
         }
 
-        public dynamic forward(torch.Tensor input_features = null, torch.Tensor attention_mask = null, torch.Tensor decoder_input_ids =null,
-            torch.Tensor decoder_attention_mask = null, dynamic encoder_outputs = null, Cache past_key_values = null,
-            torch.Tensor decoder_inputs_embeds = null, torch.Tensor decoder_position_ids = null,
-            torch.Tensor labels = null, bool? use_cache = null, Dictionary<string, dynamic> kwargs = null)
+        public override ModelOutput forward(ModelForwardInfo input)
         {
-            if(labels is not null)
+            torch.Tensor input_features = input.input_features;
+            torch.Tensor attention_mask = input.attention_mask;
+            torch.Tensor decoder_input_ids = input.decoder_input_ids;
+            torch.Tensor decoder_attention_mask = input.decoder_attention_mask;
+            dynamic encoder_outputs = input.encoder_outputs;
+            Cache past_key_values = input.past_key_values;
+            torch.Tensor decoder_inputs_embeds = input.decoder_inputs_embeds;
+            torch.Tensor decoder_position_ids = input.decoder_position_ids;
+            torch.Tensor labels = input.labels;
+            bool? use_cache = input.use_cache;
+            Dictionary<string, dynamic> kwargs = input.kwargs;
+
+            if (labels is not null)
             {
                 if(labels.shape[1] > this.max_target_positions)
                 {
@@ -79,19 +90,26 @@ namespace TransformersSharp.models.whisper
                 {
                     decoder_input_ids = modeling_whisper.shift_tokens_right(labels, this.config.pad_token_id, (this.config as WhisperConfig).decoder_start_token_id);
                 }
-            }           
+            }
 
-            Seq2SeqModelOutput outputs = this.model.forward(
-                                        input_features,
-                                        attention_mask : attention_mask,
-                                        decoder_input_ids : decoder_input_ids,
-                                        decoder_attention_mask: decoder_attention_mask,
-                                        encoder_outputs : encoder_outputs,                                        
-                                        past_key_values : past_key_values,
-                                        decoder_inputs_embeds : decoder_inputs_embeds,
-                                        decoder_position_ids : decoder_position_ids,
-                                        use_cache : use_cache,
-                                        kwargs: kwargs);
+            Delegate func = this.model.forward;
+            generic.can_return_tuple(func);
+
+            var forwardInfo = new ModelForwardInfo()
+            {
+                input_features = input_features,
+                attention_mask = attention_mask,
+                decoder_input_ids = decoder_input_ids,
+                decoder_attention_mask = decoder_attention_mask,
+                encoder_outputs = encoder_outputs,
+                past_key_values = past_key_values,
+                decoder_inputs_embeds = decoder_inputs_embeds,
+                decoder_position_ids = decoder_position_ids,
+                use_cache = use_cache,
+                kwargs = kwargs
+            };
+
+            Seq2SeqModelOutput outputs = this.model.forward(forwardInfo) as Seq2SeqModelOutput;
 
             var lm_logits = this.proj_out.forward(outputs.last_hidden_state);
             dynamic loss = null;

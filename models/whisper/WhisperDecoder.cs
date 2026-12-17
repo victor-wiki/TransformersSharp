@@ -66,10 +66,17 @@ namespace TransformersSharp.models.whisper
             //}
         }
 
-        public BaseModelOutputWithPastAndCrossAttentions forward(torch.Tensor input_ids, torch.Tensor attention_mask, torch.Tensor encoder_hidden_states,
-                                                        Cache past_key_values, torch.Tensor inputs_embeds, torch.Tensor position_ids, bool? use_cache = null,
-                                                        Dictionary<string, dynamic> kwargs = null)
+        public override ModelOutput forward(ModelForwardInfo input)
         {
+            torch.Tensor input_ids = input.input_features;
+            torch.Tensor attention_mask = input.attention_mask;
+            torch.Tensor encoder_hidden_states = input.encoder_hidden_states;
+            Cache past_key_values = input.past_key_values; 
+            torch.Tensor inputs_embeds = input.decoder_inputs_embeds;
+            torch.Tensor position_ids = input.decoder_position_ids;
+            bool? use_cache = input.use_cache;
+            Dictionary<string, dynamic> kwargs = input.kwargs;
+
             if ((input_ids is null) ^ (inputs_embeds is not null))
             {
                 throw new ValueError("You cannot specify both decoder_input_ids and decoder_inputs_embeds at the same time");

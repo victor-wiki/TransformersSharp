@@ -5,13 +5,11 @@ using SharpUtility.Extension;
 using SharpUtility.Helper;
 using System.Reflection;
 using TorchSharp;
-using TorchSharp.Modules;
 using TransformersSharp.Extension;
 using TransformersSharp.generation.configuration_utils;
 using TransformersSharp.modeling_rope_utils;
 using TransformersSharp.quantization_config;
 using TransformersSharp.utils;
-using static Tensorboard.CostGraphDef.Types;
 
 namespace TransformersSharp.configuration_utils
 {
@@ -82,6 +80,7 @@ namespace TransformersSharp.configuration_utils
         public Dictionary<string, Dictionary<string, dynamic>> custom_pipelines { get; set; }
         public Dictionary<string, dynamic> auto_map { get; set; }
         public Dictionary<string, dynamic> kwargs { get; set; }
+        public bool? is_causal { get; set; }
 
         public dynamic attn_implementation
         {

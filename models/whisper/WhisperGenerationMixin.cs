@@ -11,6 +11,7 @@ using TransformersSharp.generation.stopping_criteria;
 using TransformersSharp.generation.streamers;
 using TransformersSharp.generation.utils;
 using TransformersSharp.Helper;
+using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
 using TransformersSharp.modeling_utils;
 using TransformersSharp.typing;
@@ -2159,17 +2160,25 @@ namespace TransformersSharp.models.whisper
 
             using (torch.no_grad())
             {
-                Seq2SeqLMOutput result = (gmodel.model as WhisperForConditionalGeneration).forward(
-                                input_features: inputs.get<torch.Tensor>("input_features"),
-                                attention_mask: inputs.get<torch.Tensor>("attention_mask"),
-                                decoder_attention_mask: inputs.get<torch.Tensor>("decoder_attention_mask"),
-                                encoder_outputs: inputs.get<torch.Tensor>("encoder_outputs"),
-                                decoder_position_ids: inputs.get<torch.Tensor>("decoder_position_ids"),
-                                decoder_inputs_embeds: inputs.get<torch.Tensor>("decoder_inputs_embeds"),
-                                past_key_values: inputs.get<Cache>("past_key_values"),
-                                decoder_input_ids: decoder_input_ids,
-                                use_cache: false
-                                );
+                var whisperForConditionalGeneration = gmodel.model as WhisperForConditionalGeneration;
+
+                Delegate func = whisperForConditionalGeneration.forward;
+                generic.can_return_tuple(func);
+
+                var forwardInfo = new ModelForwardInfo()
+                {
+                    input_features= inputs.get<torch.Tensor>("input_features"),
+                    attention_mask= inputs.get<torch.Tensor>("attention_mask"),
+                    decoder_attention_mask= inputs.get<torch.Tensor>("decoder_attention_mask"),
+                    encoder_outputs= inputs.get<torch.Tensor>("encoder_outputs"),
+                    decoder_position_ids= inputs.get<torch.Tensor>("decoder_position_ids"),
+                    decoder_inputs_embeds= inputs.get<torch.Tensor>("decoder_inputs_embeds"),
+                    past_key_values= inputs.get<Cache>("past_key_values"),
+                    decoder_input_ids= decoder_input_ids,
+                    use_cache= false
+                };
+
+                Seq2SeqLMOutput result = whisperForConditionalGeneration.forward(forwardInfo) as Seq2SeqLMOutput;
 
                 logits = result.logits[TensorIndex.Colon, -1];
             }

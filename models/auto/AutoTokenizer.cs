@@ -335,7 +335,9 @@ namespace TransformersSharp.models.auto
 
         private static PreTrainedTokenizerBase get_toknizer(Type type, Dictionary<string,dynamic> kwargs = null)
         {
-            return PreTrainedTokenizerBase.get_toknizer(type, kwargs, false);
+            bool useDefaultConstructor = !type.IsSubclassOf(typeof(TokenizersBackend));
+
+            return PreTrainedTokenizerBase.get_toknizer(type, kwargs, useDefaultConstructor);
         }
     }
 }

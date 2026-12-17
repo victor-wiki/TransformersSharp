@@ -3,6 +3,7 @@ using TorchSharp.Modules;
 using TorchSharpUtility.Helper;
 using TransformersSharp.cache_utils;
 using TransformersSharp.Extension;
+using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
 using static TorchSharp.torch;
 
@@ -20,7 +21,7 @@ namespace TransformersSharp.models.whisper
             kwargs["no_tie_weights"] = true;
 
             this.encoder = new WhisperEncoder(config, kwargs: kwargs);
-            this.decoder = new WhisperDecoder(config, kwargs: kwargs);            
+            this.decoder = new WhisperDecoder(config, kwargs: kwargs);
 
             //// Initialize weights and apply final processing ////xxxx
             //bool prevent_post_init = kwargs != null && kwargs.get<bool>("prevent_post_init", false);
@@ -105,22 +106,24 @@ namespace TransformersSharp.models.whisper
             return input_features;
         }
 
-        public Seq2SeqModelOutput forward(torch.Tensor input_features = null, 
-                                          torch.Tensor attention_mask = null, 
-                                          torch.Tensor decoder_input_ids = null, 
-                                          torch.Tensor decoder_attention_mask = null,
-                                          dynamic encoder_outputs = null, 
-                                          Cache past_key_values = null, 
-                                          torch.Tensor decoder_inputs_embeds = null, 
-                                          torch.Tensor decoder_position_ids = null,
-                                          bool? use_cache = null, 
-                                          Dictionary<string, dynamic> kwargs = null)
+        public override ModelOutput forward(ModelForwardInfo input)
         {
+            torch.Tensor input_features = input.input_features;
+            torch.Tensor attention_mask = input.attention_mask;
+            torch.Tensor decoder_input_ids = input.decoder_input_ids;
+            torch.Tensor decoder_attention_mask = input.decoder_attention_mask;
+            dynamic encoder_outputs = input.encoder_outputs;
+            Cache past_key_values = input.past_key_values;
+            torch.Tensor decoder_inputs_embeds = input.decoder_inputs_embeds;
+            torch.Tensor decoder_position_ids = input.decoder_position_ids;
+            bool? use_cache = input.use_cache;
+            Dictionary<string, dynamic> kwargs = input.kwargs;
+
             if (encoder_outputs is null)
             {
                 input_features = this._mask_input_features(input_features, attention_mask: attention_mask);
 
-                encoder_outputs = this.encoder.forward(input_features, kwargs: kwargs);
+                encoder_outputs = this.encoder.forward(new ModelForwardInfo() { input_features = input_features, kwargs = kwargs });
             }
             else if (!(encoder_outputs is BaseModelOutput)) ////to do
             {
@@ -132,17 +135,20 @@ namespace TransformersSharp.models.whisper
                 //};
             }
 
+            var forwardInfo = new ModelForwardInfo()
+            {
+                input_features = decoder_input_ids,
+                attention_mask = decoder_attention_mask,
+                encoder_hidden_states = encoder_outputs.last_hidden_state,
+                past_key_values = past_key_values,
+                decoder_inputs_embeds = decoder_inputs_embeds,
+                decoder_position_ids = decoder_position_ids,
+                use_cache = use_cache,
+                kwargs = kwargs
+            };
+
             // decoder outputs consists of (dec_features, past_key_values, dec_hidden, dec_attn)
-            var decoder_outputs = this.decoder.forward(
-                    input_ids: decoder_input_ids,
-                    attention_mask: decoder_attention_mask,
-                    encoder_hidden_states: encoder_outputs.last_hidden_state,
-                    past_key_values: past_key_values,
-                    inputs_embeds: decoder_inputs_embeds,
-                    position_ids: decoder_position_ids,
-                    use_cache: use_cache,
-                    kwargs: kwargs
-                );
+            BaseModelOutputWithPastAndCrossAttentions decoder_outputs = this.decoder.forward(forwardInfo) as BaseModelOutputWithPastAndCrossAttentions;
 
             return new Seq2SeqModelOutput()
             {

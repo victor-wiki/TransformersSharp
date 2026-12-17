@@ -2,6 +2,7 @@
 using SharpUtility.Helper;
 using TorchSharp;
 using TorchSharp.Modules;
+using TransformersSharp.Model;
 using TransformersSharp.modeling_outputs;
 using static TorchSharp.torch;
 
@@ -89,8 +90,12 @@ namespace TransformersSharp.models.whisper
             this.conv1 = value;
         }
 
-        public BaseModelOutput forward(torch.Tensor input_features, torch.Tensor attention_mask = null, Dictionary<string, dynamic> kwargs = null)
+        public override ModelOutput forward(ModelForwardInfo input)
         {
+            torch.Tensor input_features = input.input_features;
+            torch.Tensor attention_mask = input.attention_mask;
+            Dictionary<string, dynamic> kwargs = input.kwargs;
+
             var expected_seq_length = (this.config as WhisperConfig).max_source_positions * this.conv1.stride[0] * this.conv2.stride[0];
 
             if(input_features.shape.LastOrDefault() != expected_seq_length)

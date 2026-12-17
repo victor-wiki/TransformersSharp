@@ -17,6 +17,7 @@ using TransformersSharp.generation.configuration_utils;
 using TransformersSharp.generation.utils;
 using TransformersSharp.integrations;
 using TransformersSharp.Model;
+using TransformersSharp.modeling_outputs;
 using TransformersSharp.quantizers;
 using TransformersSharp.torch_utils;
 using TransformersSharp.typing;
@@ -35,7 +36,7 @@ namespace TransformersSharp.modeling_utils
     /// downloading and saving models as well as a few methods common to all models to:
     /// - resize the input embeddings
     /// </summary>
-    public class PreTrainedModel : nn.Module//,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
+    public class PreTrainedModel : nn.Module<ModelForwardInfo, ModelOutput> //,EmbeddingAccessMixin,  PushToHubMixin, PeftAdapterMixin, DistributedMixin
     {
         #region Fields & Properites
         private Dictionary<string, dynamic> kwargs = null;
@@ -62,6 +63,7 @@ namespace TransformersSharp.modeling_utils
         protected virtual bool _supports_flex_attn { get; set; }
         protected virtual Dictionary<string, dynamic> _can_record_outputs { get; }
         internal virtual HashSet<string> _no_split_modules { get; set; }
+        internal bool _output_capturing_hooks_installed;
 
         public virtual PreTrainedConfig config { get; set; }
         public dynamic kernel_config { get; set; }
@@ -92,7 +94,7 @@ namespace TransformersSharp.modeling_utils
                     LogHelper.LogWarnning("Disabling kernels at runtime is a no-op as there is no 'unkernelize' routine; keeping current kernels active.");
                 }
             }
-        }
+        }        
 
         public torch.Device device => this.parameters().FirstOrDefault()?.device;
         public torch.ScalarType? dtype => this.parameters().FirstOrDefault(item => item.is_floating_point())?.dtype;
@@ -142,6 +144,8 @@ namespace TransformersSharp.modeling_utils
             // Check the experts implementation is supported, or set it if not yet set (on the internal attr, to avoid
             // setting it recursively)
             this.config.experts_implementation_internal = this._check_and_adjust_experts_implementation(this.config.experts_implementation);
+
+            output_capturing.Utils._CAN_RECORD_REGISTRY[this.GetType().FullName] = this._can_record_outputs; // added for executorch support only
         }
 
         public virtual void registerComponents()
@@ -157,16 +161,21 @@ namespace TransformersSharp.modeling_utils
 
             if (this.can_generate())
             {
-                // `from_model_config` is a legacy behavior -- we shouldn't set generation flags in the model config
-                try
+                if(this.config is not null)
                 {
-                    this.generationMixin.generation_config = GenerationConfig.from_model_config(config); ////????
-                }
-                catch (Exception ex)
-                {
-                    this.generationMixin.generation_config = new GenerationConfig();
-                }
-            }
+                    this.generationMixin ??= new GenerationMixin();
+
+                    // `from_model_config` is a legacy behavior -- we shouldn't set generation flags in the model config
+                    try
+                    {
+                        this.generationMixin.generation_config = GenerationConfig.from_model_config(this.config); ////????
+                    }
+                    catch (Exception ex)
+                    {
+                        this.generationMixin.generation_config = new GenerationConfig();
+                    }
+                }                
+            }            
 
             // Current submodel should register its tied weights
             this.all_tied_weights_keys = this.get_expanded_tied_weights_keys(all_submodels: false);
@@ -298,6 +307,7 @@ namespace TransformersSharp.modeling_utils
         {
             kwargs ??= new Dictionary<string, dynamic>();
 
+            bool hasConfig = config is not null;
             var state_dict = kwargs.pop("state_dict", null);
             var proxies = kwargs.pop("proxies", null);
             var output_loading_info = kwargs.pop("output_loading_info", false);
@@ -463,7 +473,8 @@ namespace TransformersSharp.modeling_utils
                 }
             }
 
-            PreTrainedModel clsInstance = Activator.CreateInstance(cls, callingParameters.ToArray()) as PreTrainedModel;
+            PreTrainedModel clsInstance = config is not null ? Activator.CreateInstance(cls, callingParameters.ToArray()) as PreTrainedModel :
+                                          Activator.CreateInstance(cls) as PreTrainedModel;
 
             // Load config if we don't provide a configuration
             if (!(config is PreTrainedConfig))
@@ -683,7 +694,7 @@ namespace TransformersSharp.modeling_utils
 
             // If it is a model with generation capabilities, attempt to load generation files (generation config,
             // custom generate function)
-            if (model.can_generate(cls) && gguf_file is null)
+            if (hasConfig && model.can_generate(cls) && gguf_file is null)
             {
                 GenerativePreTrainedModel gmodel = new GenerativePreTrainedModel() { model = model, generation_config = model.generationMixin.generation_config };
 
@@ -2583,6 +2594,11 @@ namespace TransformersSharp.modeling_utils
 
             // If this is a base transformer model (no encoder/model attributes), return this
             return this;
+        }
+
+        public override ModelOutput forward(ModelForwardInfo input)
+        {
+            throw new NotImplementedException();
         }
     }
 }
